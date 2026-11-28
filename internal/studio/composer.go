@@ -7,6 +7,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -363,13 +364,15 @@ func (a *App) startJob(args domain.GenerateArgs, name string) {
 	if a.updateApplying() {
 		return
 	}
-	task := &job{Args: args, ProviderName: name, running: true, Progress: domain.Progress{JobID: args.JobID, Status: "generating", Stage: locale.T("准备请求")}}
+	task := &job{Args: args, ProviderName: name, running: true, startedAt: time.Now(), Progress: domain.Progress{JobID: args.JobID, Status: "generating", Stage: locale.T("准备请求")}}
 	a.jobs = append([]*job{task}, a.jobs...)
 	a.problem = ""
 	a.notice = ""
 	a.run(func() func() {
 		_, err := a.backend.Generate(a.ctx, args, func(p domain.Progress) { a.post(func() { task.Progress = p }) })
+		finishedAt := time.Now()
 		return func() {
+			task.finishedAt = finishedAt
 			task.running = false
 			defer a.applyPendingUpdate()
 			if err != nil {

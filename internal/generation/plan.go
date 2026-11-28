@@ -188,10 +188,7 @@ func (s *Service) prepare(args domain.GenerateArgs) (*prepared, error) {
 			plan.Fields = append(plan.Fields, domain.RequestField{Name: field[0], Value: field[1]})
 		}
 		for i, data := range inputs {
-			name := "image"
-			if i > 0 {
-				name = "image[]"
-			}
+			name := "image[]"
 			fileName := fmt.Sprintf("reference-%d.%s", i+1, imageExtension(mimes[i]))
 			header := make(textproto.MIMEHeader)
 			header.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", name, fileName))

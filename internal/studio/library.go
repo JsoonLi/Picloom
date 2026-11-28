@@ -180,6 +180,21 @@ func (a *App) jobCard(c *ui.Context, task *job) {
 		ui.Text(c, task.Args.Model).FontSize(textSize(c, 12)).SingleLine().TextColor(c.Theme().TextMuted)
 		ui.Spacer(c)
 		ui.Text(c.Key("job-stage-"+task.Args.JobID), task.Progress.Stage).FontWeight(500)
+		if task.Progress.Status != "error" {
+			ui.Progress(c.Key("job-progress-"+task.Args.JobID), float64(task.Progress.Progress)/100).Label(locale.T("生成进度"))
+		}
+		if !task.startedAt.IsZero() {
+			end := task.finishedAt
+			if end.IsZero() {
+				end = c.Now()
+			}
+			elapsed := max(time.Duration(0), end.Sub(task.startedAt))
+			label := fmt.Sprintf(locale.T("已耗时 %d 秒"), int64(elapsed/time.Second))
+			ui.Text(c.Key("job-elapsed-"+task.Args.JobID), label).Label(label).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
+			if task.running {
+				c.After(time.Second - elapsed%time.Second)
+			}
+		}
 		if task.Progress.Status == "error" {
 			ui.TextArea(c.Key("job-error-"+task.Args.JobID), &task.Progress.Error).ReadOnly(true).Label(locale.T("生成失败原因")).Tooltip(task.Progress.Error).FillWidth().Height(64).Padding(0).Border(0, ui.Transparent).Background(ui.Transparent).TextColor(c.Theme().Danger)
 			ui.Row(c).Wrap().Gap(6).Children(func() {
@@ -187,7 +202,6 @@ func (a *App) jobCard(c *ui.Context, task *job) {
 				ui.Button(c.Key("dismiss-job-"+task.Args.JobID), locale.T("移除任务")).Height(32).Padding(4, 10).OnClick(func() { a.removeJob(task) })
 			})
 		} else {
-			ui.Progress(c.Key("job-progress-"+task.Args.JobID), float64(task.Progress.Progress)/100).Label(locale.T("生成进度"))
 			ui.Text(c, locale.T("进度表示请求阶段\n完成后自动保存")).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
 		}
 	})

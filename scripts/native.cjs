@@ -14,14 +14,26 @@ const op = process.argv[2];
 const extra = process.argv.slice(3);
 const architecture = process.arch === 'x64' ? 'amd64' : process.arch;
 const host = `${process.platform === 'win32' ? 'windows' : process.platform}/${architecture}`;
-function run(args, environment = {}) {
-  const result = spawnSync(go, args, { cwd: root, env: { ...process.env, ...environment }, stdio: 'inherit', windowsHide: true });
-  if (result.error) { console.error(`Go 命令执行失败：${result.error.message}`); process.exit(1); }
+function execute(command, args, environment = {}) {
+  const result = spawnSync(command, args, { cwd: root, env: { ...process.env, ...environment }, stdio: 'inherit', windowsHide: true });
+  if (result.error) { console.error(`命令执行失败：${result.error.message}`); process.exit(1); }
   if (result.status !== 0) process.exit(result.status || 1);
+}
+function run(args, environment = {}) {
+  execute(go, args, environment);
 }
 const production = { GOFLAGS: '', MYGO_INSPECTOR: '' };
 switch (op) {
-  case 'dev': run(['tool', 'mygo', 'dev', ...extra]); break;
+  case 'dev': {
+    const config = JSON.parse(fs.readFileSync(path.join(root, 'mygo.json'), 'utf8'));
+    run(['tool', 'mygo', 'build', '-platform', host, '-skip-installer', '-skip-dmg'], production);
+    const output = path.resolve(root, config.out || 'dist', host.replace('/', '-'));
+    const executable = process.platform === 'darwin'
+      ? path.join(output, `${config.name}.app`, 'Contents', 'MacOS', config.name)
+      : path.join(output, process.platform === 'win32' ? `${config.name}.exe` : config.slug);
+    execute(executable, extra, production);
+    break;
+  }
   case 'test': run(['test', './...', ...extra]); break;
   case 'vet': run(['vet', './...', ...extra]); break;
   case 'build':

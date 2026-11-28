@@ -97,6 +97,8 @@ npm run dist:mac:x64
 npm run dist:mac:arm64
 ```
 
+`npm run dev` 和 `npm start` 会构建并启动正式标识的 `Picloom`，使用与安装版相同的 `Image2AI` 用户数据目录，不添加 “Dev” 后缀。修改代码后，先退出正在运行的 Picloom，再重新运行命令，以免单实例机制继续显示旧程序；需要自动热重载时，使用 `go tool mygo dev`。
+
 安装包请在对应平台构建，macOS DMG 需要在 macOS 上生成。正式版本的 Windows x64、macOS Intel 和 Apple Silicon 安装包由 [GitHub Actions](.github/workflows/build.yml) 构建并发布。
 
 ## 第三方许可

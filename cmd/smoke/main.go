@@ -213,7 +213,7 @@ func run() error {
 				}
 				defer r.MultipartForm.RemoveAll()
 				prompt = r.FormValue("prompt")
-				if len(r.MultipartForm.File["image"]) != 1 {
+				if len(r.MultipartForm.File["image[]"]) != 1 {
 					http.Error(w, "image missing", 400)
 					return
 				}

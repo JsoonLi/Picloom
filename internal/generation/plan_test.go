@@ -3,6 +3,8 @@ package generation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"image2ai/internal/domain"
 	"net/http"
 	"testing"
 )
@@ -10,10 +12,10 @@ import (
 // TestPlanIsTheRequestGenerateSends compares the plan with what the provider
 // receives, for a JSON and a multipart request.
 func TestPlanIsTheRequestGenerateSends(t *testing.T) {
-	for _, references := range []int{0, 2} {
+	for _, references := range []int{0, 1, 2, domain.MaxReferenceImages} {
 		var gotPath, gotType string
 		got := map[string]string{}
-		gotFiles := map[string]string{}
+		gotFiles := map[string][]string{}
 		service, _, server := setupService(t, func(w http.ResponseWriter, r *http.Request) {
 			gotPath, gotType = r.URL.Path, r.Header.Get("Content-Type")
 			if references == 0 {
@@ -30,12 +32,16 @@ func TestPlanIsTheRequestGenerateSends(t *testing.T) {
 			} else {
 				if err := r.ParseMultipartForm(4 << 20); err != nil {
 					t.Error(err)
+					return
 				}
+				defer r.MultipartForm.RemoveAll()
 				for k, v := range r.MultipartForm.Value {
 					got[k] = v[0]
 				}
 				for k, files := range r.MultipartForm.File {
-					gotFiles[k] = files[0].Filename
+					for _, file := range files {
+						gotFiles[k] = append(gotFiles[k], file.Filename)
+					}
 				}
 			}
 			sendPNG(w)
@@ -66,11 +72,11 @@ func TestPlanIsTheRequestGenerateSends(t *testing.T) {
 				t.Fatalf("field %s: plan %q, sent %q", f.Name, f.Value, got[f.Name])
 			}
 		}
-		if len(plan.Images) != len(gotFiles) {
+		if len(plan.Images) != references || len(gotFiles) != min(references, 1) || len(gotFiles["image[]"]) != references {
 			t.Fatalf("plan images %v, sent %v", plan.Images, gotFiles)
 		}
-		for _, image := range plan.Images {
-			if gotFiles[image.Field] != image.FileName || image.Width != 4 || image.Height != 3 || image.Bytes != len(fixturePNG()) {
+		for i, image := range plan.Images {
+			if image.Field != "image[]" || image.FileName != fmt.Sprintf("reference-%d.png", i+1) || gotFiles["image[]"][i] != image.FileName || image.Width != 4 || image.Height != 3 || image.Bytes != len(fixturePNG()) {
 				t.Fatalf("image %+v, sent %v", image, gotFiles)
 			}
 		}

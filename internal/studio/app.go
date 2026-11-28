@@ -31,6 +31,8 @@ type job struct {
 	Progress     domain.Progress
 	ProviderName string
 	running      bool
+	startedAt    time.Time
+	finishedAt   time.Time
 }
 
 // App owns draft and running-job state independently of transient dialogs.

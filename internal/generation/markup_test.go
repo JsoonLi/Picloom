@@ -63,7 +63,7 @@ func TestMarkupMultipartSeparatesSourceAndOverlay(t *testing.T) {
 			return
 		}
 		defer r.MultipartForm.RemoveAll()
-		for key, expected := range map[string][]byte{"image": original, "markup": overlay} {
+		for key, expected := range map[string][]byte{"image[]": original, "markup": overlay} {
 			files := r.MultipartForm.File[key]
 			if len(files) != 1 || files[0].Header.Get("Content-Type") != "image/png" {
 				t.Errorf("%s: %v", key, files)
@@ -153,7 +153,7 @@ func TestMarkupExplicitOutputSizeKeepsOverlayAtSourceSize(t *testing.T) {
 		if r.FormValue("size") != "2048x2048" {
 			t.Error("chosen output size was not sent")
 		}
-		for _, name := range []string{"image", "markup"} {
+		for _, name := range []string{"image[]", "markup"} {
 			f, _, err := r.FormFile(name)
 			if err != nil {
 				t.Error(err)

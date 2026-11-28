@@ -114,17 +114,36 @@ func TestGenerateJSONPersistsBytesAndProgress(t *testing.T) {
 	}
 }
 func TestGenerateMultipartPersistsReferences(t *testing.T) {
+	second := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	second.Set(0, 0, color.RGBA{B: 255, A: 255})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, second); err != nil {
+		t.Fatal(err)
+	}
+	references := [][]byte{fixturePNG(), encoded.Bytes()}
 	service, _, _ := setupService(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/images/edits" {
 			t.Error(r.URL.Path)
 		}
 		if err := r.ParseMultipartForm(4 << 20); err != nil {
 			t.Error(err)
+			return
 		}
-		for _, key := range []string{"image", "image[]"} {
-			files := r.MultipartForm.File[key]
-			if len(files) != 1 || files[0].Header.Get("Content-Type") != "image/png" {
-				t.Error(key, files)
+		defer r.MultipartForm.RemoveAll()
+		files := r.MultipartForm.File["image[]"]
+		if len(files) != len(references) || len(r.MultipartForm.File) != 1 {
+			t.Errorf("expected both references under image[], got %v", r.MultipartForm.File)
+		}
+		for i, file := range files {
+			f, err := file.Open()
+			if err != nil {
+				t.Error(err)
+				continue
+			}
+			data, err := io.ReadAll(f)
+			f.Close()
+			if i >= len(references) || err != nil || !bytes.Equal(data, references[i]) || file.Header.Get("Content-Type") != "image/png" {
+				t.Errorf("reference %d content, order or MIME type changed", i+1)
 			}
 		}
 		if r.FormValue("n") != "1" || r.FormValue("response_format") != "b64_json" {
@@ -133,7 +152,7 @@ func TestGenerateMultipartPersistsReferences(t *testing.T) {
 		sendPNG(w)
 	})
 	args := baseArgs()
-	args.ReferenceImages = []string{DataURL(fixturePNG(), "image/png"), DataURL(fixturePNG(), "image/png")}
+	args.ReferenceImages = []string{DataURL(references[0], "image/png"), DataURL(references[1], "image/png")}
 	record, err := service.Generate(context.Background(), args, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -141,9 +160,9 @@ func TestGenerateMultipartPersistsReferences(t *testing.T) {
 	if record.ReferenceCount != 2 || len(record.ReferencePaths) != 2 {
 		t.Fatal(record)
 	}
-	for _, path := range record.ReferencePaths {
+	for i, path := range record.ReferencePaths {
 		data, _ := os.ReadFile(path)
-		if !bytes.Equal(data, fixturePNG()) {
+		if !bytes.Equal(data, references[i]) {
 			t.Fatal(path)
 		}
 	}

@@ -97,6 +97,8 @@ npm run dist:mac:x64
 npm run dist:mac:arm64
 ```
 
+`npm run dev` and `npm start` build and launch `Picloom` with its production identity and the installed app's `Image2AI` user data directory, without a “Dev” suffix. After code changes, quit any running Picloom instance before rerunning the command so the single-instance mechanism does not keep the old executable open; use `go tool mygo dev` for automatic live reload.
+
 Build installers on the corresponding platform. macOS DMGs must be built on macOS. Release installers for Windows x64, macOS Intel, and Apple Silicon are built and published by [GitHub Actions](.github/workflows/build.yml).
 
 ## Third-party licenses

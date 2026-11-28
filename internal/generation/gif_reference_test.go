@@ -38,8 +38,8 @@ func TestGIFReferencesReachEditsWithAnimationSettings(t *testing.T) {
 				if _, exists := r.MultipartForm.Value["response_format"]; exists {
 					t.Error("GIF edits must omit legacy response_format like GIF generation")
 				}
-				files := append(r.MultipartForm.File["image"], r.MultipartForm.File["image[]"]...)
-				if len(files) != count {
+				files := r.MultipartForm.File["image[]"]
+				if len(files) != count || len(r.MultipartForm.File) != 1 {
 					t.Errorf("got %d references, want %d", len(files), count)
 				}
 				for _, file := range files {

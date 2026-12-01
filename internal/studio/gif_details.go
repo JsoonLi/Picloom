@@ -10,9 +10,13 @@ import (
 )
 
 func artworkSizeLabel(record domain.ImageRecord) string {
-	if record.MIMEType == "image/gif" {
+	// Width and Height are decoded from the returned image bytes when the
+	// artwork is saved. Prefer them over the requested size so providers that
+	// adjust or ignore the requested dimensions are represented accurately.
+	if record.Width > 0 && record.Height > 0 {
 		return fmt.Sprintf("%d × %d px", record.Width, record.Height)
 	}
+	// Keep older records readable when they predate persisted pixel dimensions.
 	return record.Size
 }
 

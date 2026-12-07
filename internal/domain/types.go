@@ -11,6 +11,7 @@ type Provider struct {
 	// studio; providers saved before this field existed stay enabled.
 	Disabled          bool     `json:"disabled,omitempty"`
 	DefaultResolution string   `json:"defaultResolution,omitempty"`
+	Quality           string   `json:"quality,omitempty"`
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
 	BaseURL           string   `json:"baseUrl"`

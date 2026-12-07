@@ -197,6 +197,9 @@ func (s *Store) readConfig() (domain.Config, error) {
 		return domain.Config{}, err
 	}
 	for i := range c.Providers {
+		if c.Providers[i].Quality == "" && c.Providers[i].IsOfficialOpenAI() {
+			c.Providers[i].Quality = "low"
+		}
 		if c.Providers[i].Resolutions == nil {
 			c.Providers[i].Resolutions = []string{"2k", "4k"}
 		}

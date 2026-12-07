@@ -12,6 +12,66 @@ import (
 	"image2ai/internal/locale"
 )
 
+func TestOfficialQualitySelectionSavesAndOnlyAppearsForOfficial(t *testing.T) {
+	a, tt, b, _ := fixture(t, 1280, 900)
+	a.openSettings()
+	tt.Frame()
+	if _, ok := tt.Find("选择生成质量"); ok {
+		t.Fatal("compatible providers must not show the official quality control")
+	}
+	a.settingsOpen = false
+	a.config.Providers[0].BaseURL = "https://api.openai.com/v1"
+	a.openSettings()
+	tt.Frame()
+	tt.Scroll(640, 450, 0, 600)
+	tt.Frame()
+	if a.draftProvider().GenerationQuality() != "low" || !tt.HasText("low") {
+		t.Fatal("an existing official provider must display low by default")
+	}
+	click(t, tt, "选择生成质量")
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(0, ui.KeyEnter)
+	settle(a, tt)
+	if b.config.Providers[0].Quality != "auto" || a.config.Providers[0].Quality != "auto" {
+		t.Fatal("quality selection must autosave")
+	}
+	a.settingsOpen = false
+	a.openSettings()
+	if a.draftProvider().Quality != "auto" {
+		t.Fatal("reopening settings lost the selected quality")
+	}
+	a.draftProvider().BaseURL = "https://example.com/v1"
+	tt.Frame()
+	if _, ok := tt.Find("选择生成质量"); ok {
+		t.Fatal("switching to a compatible service must hide the quality control")
+	}
+}
+
+func TestOfficialQualityControlLayout(t *testing.T) {
+	for _, size := range [][2]int{{1280, 900}, {375, 812}} {
+		for _, dark := range []bool{false, true} {
+			a, tt, _, _ := fixture(t, size[0], size[1])
+			a.config.Providers[0].BaseURL = "https://api.openai.com/v1"
+			tt.SetDark(dark)
+			a.openSettings()
+			tt.Frame()
+			tt.Scroll(float32(size[0])/2, float32(size[1])/2, 0, 1200)
+			tt.Frame()
+			r, ok := tt.Find("选择生成质量")
+			if !ok || r.X < 0 || r.X+r.W > float32(size[0])+1 || r.Y < 0 || r.Y+r.H > float32(size[1])+1 {
+				t.Fatalf("quality control missing or clipped at %v, dark=%v: %+v", size, dark, r)
+			}
+			if output := os.Getenv("IMAGE2AI_QUALITY_SNAPSHOTS"); output != "" {
+				theme := "light"
+				if dark {
+					theme = "dark"
+				}
+				writeMarkupSnapshot(t, tt, output, "quality-"+theme+"-"+fmtSize(size))
+			}
+		}
+	}
+}
+
 func TestProviderDefaultResolutionSelectionSaveAndModelSwitch(t *testing.T) {
 	a, tt, b, _ := fixture(t, 1280, 900)
 	a.prompt = "保留的草稿"

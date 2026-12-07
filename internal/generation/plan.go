@@ -149,6 +149,10 @@ func (s *Service) prepare(args domain.GenerateArgs) (*prepared, error) {
 	plan := domain.RequestPlan{Method: "POST", APIKey: maskKey(provider.APIKey), Fields: []domain.RequestField{}, Images: []domain.RequestImage{}}
 	if len(inputs) == 0 {
 		fields := map[string]any{"model": args.Model, "prompt": args.Prompt, "n": 1, "size": args.Size, "response_format": "b64_json"}
+		if quality := provider.GenerationQuality(); quality != "" {
+			fields["quality"] = quality
+			delete(fields, "response_format")
+		}
 		if args.OutputFormat == "gif" {
 			delete(fields, "response_format")
 			fields["frame_count"] = args.FrameCount
@@ -176,9 +180,12 @@ func (s *Service) prepare(args domain.GenerateArgs) (*prepared, error) {
 			fields = append(fields, [2]string{"output_format", args.OutputFormat})
 		}
 		fields = append(fields, [2]string{"model", args.Model}, [2]string{"prompt", args.Prompt}, [2]string{"size", args.Size}, [2]string{"n", "1"})
+		if quality := provider.GenerationQuality(); quality != "" {
+			fields = append(fields, [2]string{"quality", quality})
+		}
 		if args.OutputFormat == "gif" {
 			fields = append(fields, [2]string{"frame_count", strconv.Itoa(args.FrameCount)}, [2]string{"frame_duration_ms", strconv.Itoa(args.FrameDurationMS)})
-		} else {
+		} else if !provider.IsOfficialOpenAI() {
 			fields = append(fields, [2]string{"response_format", "b64_json"})
 		}
 		for _, field := range fields {

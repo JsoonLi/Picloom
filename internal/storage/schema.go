@@ -219,6 +219,12 @@ func validateConfig(raw []byte) error {
 					return errors.New(locale.T("提供商默认分辨率无效"))
 				}
 			}
+			if _, ok := provider["quality"]; ok {
+				quality, err := stringField(provider, "quality")
+				if err != nil || (quality != "" && !domain.ValidImageQuality(quality)) {
+					return errors.New(locale.T("生成质量无效。"))
+				}
+			}
 		}
 	}
 	return nil

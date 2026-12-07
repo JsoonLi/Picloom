@@ -531,6 +531,17 @@ func (a *App) providerSections(c *ui.Context, p *domain.Provider, narrow bool) {
 			}
 		})
 	})
+	if p.IsOfficialOpenAI() {
+		settingsSection(c, "provider-quality", locale.T("生成质量"), nil, func() {
+			settingsRow(c, locale.T("质量"), locale.T("默认 low 更省费用；auto 由模型自动选择质量"), func() {
+				quality := p.GenerationQuality()
+				if ui.Select(c.Key("provider-quality-"+p.ID), &quality, []string{"low", "medium", "high", "auto"}).Label(locale.T("选择生成质量")).Width(112).MinWidth(0).Height(32).Changed() {
+					p.Quality = quality
+					a.queueProviderSave(c, settingsSaveNow)
+				}
+			})
+		})
+	}
 	ui.Collapsible(c.Key("provider-advanced"), locale.T("高级设置 · 接口路径"), &a.settingsAdvanced, func() {
 		ui.Column(c).FillWidth().Gap(14).Padding(10, 0, 0, 0).Children(func() {
 			settingsNote(c, locale.T("标准接口保持默认路径即可。"))

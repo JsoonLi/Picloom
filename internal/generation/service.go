@@ -74,6 +74,12 @@ func NormalizeProviders(input []domain.Provider) ([]domain.Provider, error) {
 		if _, err := validHTTP(p.BaseURL); err != nil {
 			return nil, err
 		}
+		if p.Quality == "" && p.IsOfficialOpenAI() {
+			p.Quality = "low"
+		}
+		if p.Quality != "" && !domain.ValidImageQuality(p.Quality) {
+			return nil, errors.New(locale.T("生成质量无效。"))
+		}
 		p.Name = strings.TrimSpace(p.Name)
 		if p.Name == "" {
 			p.Name = locale.T("未命名提供商")

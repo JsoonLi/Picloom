@@ -66,6 +66,7 @@ type batchState struct {
 	sharedThumbs      map[string]*ui.Bitmap
 	prompt            string
 	providerID, model string
+	official          bool
 	ratio, resolution string
 	outputFormat      string
 	parallel          float64
@@ -86,11 +87,12 @@ type batchRequest struct {
 	prompt, providerID, model   string
 	sizeMode, ratio, resolution string
 	outputFormat                string
+	official                    bool
 	shared                      []domain.Reference
 }
 
 func (b *batchState) request() batchRequest {
-	return batchRequest{prompt: b.prompt, providerID: b.providerID, model: b.model, sizeMode: "fixed", ratio: b.ratio, resolution: b.resolution, outputFormat: b.outputFormat, shared: append([]domain.Reference(nil), b.shared...)}
+	return batchRequest{prompt: b.prompt, providerID: b.providerID, model: b.model, sizeMode: "fixed", ratio: b.ratio, resolution: b.resolution, outputFormat: b.outputFormat, official: b.official, shared: append([]domain.Reference(nil), b.shared...)}
 }
 
 func (a *App) batchState() *batchState {
@@ -191,6 +193,7 @@ func (a *App) reconcileBatch() {
 	if !contains(p.Resolutions, b.resolution) {
 		b.resolution = providerDefaultResolution(p)
 	}
+	b.official = p.IsOfficialOpenAI()
 	if !contains(ratios, b.ratio) {
 		b.ratio = "3:4"
 	}
@@ -224,7 +227,11 @@ func (b batchRequest) itemSize(item *batchItem) string {
 	if b.sizeMode == "source" {
 		ratio = nearestRatio(item.Width, item.Height)
 	}
-	return computeSize(ratio, b.resolution)
+	size := computeSize(ratio, b.resolution)
+	if b.official {
+		size, _ = generation.FitImageSize(size, generation.OfficialOpenAIMaxImageEdge, generation.OfficialOpenAIMaxImagePixels)
+	}
+	return size
 }
 
 // itemArgs is what Generate receives for item: the source image first, then

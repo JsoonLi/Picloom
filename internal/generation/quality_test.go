@@ -3,6 +3,7 @@ package generation
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image2ai/internal/domain"
 	"net/http"
 	"testing"
@@ -87,5 +88,50 @@ func TestNormalizeRejectsInvalidQuality(t *testing.T) {
 	_, err := NormalizeProviders([]domain.Provider{{ID: "official", BaseURL: "https://api.openai.com/v1", Models: []string{"gpt-image-2"}, Quality: "ultra"}})
 	if err == nil {
 		t.Fatal("unsupported quality accepted")
+	}
+}
+
+func TestOfficialSizeIsShrunkBeforeRequest(t *testing.T) {
+	for _, references := range []bool{false, true} {
+		t.Run(fmt.Sprintf("references=%v", references), func(t *testing.T) {
+			store := &memoryStore{config: domain.Config{Providers: []domain.Provider{{
+				ID: "official", Name: "Official", BaseURL: "https://api.openai.com/v1",
+				Models: []string{"gpt-image-2"},
+			}}}}
+			args := domain.GenerateArgs{ProviderID: "official", Model: "gpt-image-2", Prompt: "a portrait", Size: "3552x4736"}
+			if references {
+				args.ReferenceImages = []string{DataURL(fixturePNG(), "image/png")}
+			}
+			p, err := New(store).prepare(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.args.Size != "2480x3312" {
+				t.Fatalf("prepared size = %q", p.args.Size)
+			}
+			var sent string
+			for _, field := range p.plan.Fields {
+				if field.Name == "size" {
+					sent = field.Value
+				}
+			}
+			if sent != "2480x3312" {
+				t.Fatalf("planned size = %q", sent)
+			}
+		})
+	}
+}
+
+func TestCompatibleProviderSizeIsNotShrunk(t *testing.T) {
+	store := &memoryStore{config: domain.Config{Providers: []domain.Provider{{
+		ID: "compatible", Name: "Compatible", BaseURL: "https://example.com/v1",
+		Models: []string{"gpt-image-2"},
+	}}}}
+	p, err := New(store).prepare(domain.GenerateArgs{ProviderID: "compatible", Model: "gpt-image-2", Prompt: "a portrait", Size: "3552x4736"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.args.Size != "3552x4736" {
+		t.Fatalf("compatible provider size changed to %q", p.args.Size)
 	}
 }

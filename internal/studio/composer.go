@@ -92,6 +92,10 @@ func (a *App) composer(c *ui.Context, narrow bool) {
 		if price != "" {
 			ui.Text(c.Key("generation-price"), price).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
 		}
+		if adjusted, original, changed := a.adjustedRequestSize(); changed {
+			message := fmt.Sprintf(locale.T("尺寸超出官方上限，已自动从 %s 收缩为 %s"), dimensionsLabel(original), dimensionsLabel(adjusted))
+			ui.Text(c.Key("generation-size-adjustment"), message).Grow(1).Basis(220).MinWidth(0).MaxLines(2).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
+		}
 		ui.Spacer(c)
 		ui.Row(c.Key("generation-shortcut")).Gap(4).AlignItems(ui.Center).Children(func() {
 			modifier := "Ctrl"

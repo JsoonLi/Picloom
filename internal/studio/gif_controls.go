@@ -12,13 +12,31 @@ import (
 )
 
 func (a *App) requestSize() string {
+	size, _, _ := a.adjustedRequestSize()
+	return size
+}
+
+// adjustedRequestSize applies the official provider's image limits to the
+// selected size, returning the original value when a downgrade is needed.
+func (a *App) adjustedRequestSize() (size, original string, adjusted bool) {
 	if a.outputFormat == "gif" {
-		return a.gifSize
+		return a.gifSize, a.gifSize, false
 	}
 	if a.draftSize != "" {
-		return a.draftSize
+		original = a.draftSize
+	} else {
+		original = computeSize(a.ratio, a.resolution)
 	}
-	return computeSize(a.ratio, a.resolution)
+	if p := a.provider(); p != nil && p.IsOfficialOpenAI() {
+		if fitted, changed := generation.FitImageSize(original, generation.OfficialOpenAIMaxImageEdge, generation.OfficialOpenAIMaxImagePixels); changed {
+			return fitted, original, true
+		}
+	}
+	return original, original, false
+}
+
+func dimensionsLabel(size string) string {
+	return strings.ReplaceAll(size, "x", "×")
 }
 
 func (a *App) gifSizeControl(c *ui.Context, narrow bool) {

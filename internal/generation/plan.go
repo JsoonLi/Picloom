@@ -140,6 +140,9 @@ func (s *Service) prepare(args domain.GenerateArgs) (*prepared, error) {
 			return nil, errors.New(locale.T("图片尺寸无效。"))
 		}
 	}
+	if !autoSize && provider.IsOfficialOpenAI() {
+		args.Size, _ = FitImageSize(args.Size, OfficialOpenAIMaxImageEdge, OfficialOpenAIMaxImagePixels)
+	}
 	if args.OutputFormat == "gif" {
 		if err := ValidateGIFSettings(args.Size, args.FrameCount, args.FrameDurationMS); err != nil {
 			return nil, err

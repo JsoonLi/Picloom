@@ -9,6 +9,57 @@ import (
 
 var Ratios = []string{"1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"}
 
+const (
+	// OfficialOpenAIMaxImageEdge and OfficialOpenAIMaxImagePixels are the
+	// published limits for arbitrary GPT Image sizes.
+	OfficialOpenAIMaxImageEdge   = 3840
+	OfficialOpenAIMaxImagePixels = 8294400
+)
+
+// FitImageSize shrinks an over-limit WIDTHxHEIGHT request while keeping its
+// aspect ratio as close as the 16-pixel grid allows. Sizes already within
+// the limits are returned unchanged.
+func FitImageSize(size string, maxEdge, maxPixels int) (string, bool) {
+	var width, height int
+	if _, err := fmt.Sscanf(size, "%dx%d", &width, &height); err != nil || fmt.Sprintf("%dx%d", width, height) != size || width <= 0 || height <= 0 {
+		return size, false
+	}
+	overEdge := func(w, h int) bool { return maxEdge > 0 && (w > maxEdge || h > maxEdge) }
+	overPixels := func(w, h int) bool { return maxPixels > 0 && w*h > maxPixels }
+	if !overEdge(width, height) && !overPixels(width, height) {
+		return size, false
+	}
+	scale := 1.0
+	if edge := max(width, height); maxEdge > 0 && edge > maxEdge {
+		scale = math.Min(scale, float64(maxEdge)/float64(edge))
+	}
+	if maxPixels > 0 && width*height > maxPixels {
+		scale = math.Min(scale, math.Sqrt(float64(maxPixels)/float64(width*height)))
+	}
+	centerW := max(256, int(math.Floor(float64(width)*scale/16+1e-9))*16)
+	centerH := max(256, int(math.Floor(float64(height)*scale/16+1e-9))*16)
+	bestW, bestH := 0, 0
+	bestRatio, bestPixels := math.Inf(1), 0
+	ratio := float64(width) / float64(height)
+	for dw := -2; dw <= 2; dw++ {
+		for dh := -2; dh <= 2; dh++ {
+			w, h := centerW+dw*16, centerH+dh*16
+			if w < 256 || h < 256 || overEdge(w, h) || overPixels(w, h) {
+				continue
+			}
+			ratioError := math.Abs(math.Log((float64(w) / float64(h)) / ratio))
+			pixels := w * h
+			if ratioError < bestRatio-1e-12 || (math.Abs(ratioError-bestRatio) <= 1e-12 && pixels > bestPixels) {
+				bestW, bestH, bestRatio, bestPixels = w, h, ratioError, pixels
+			}
+		}
+	}
+	if bestW == 0 {
+		return size, false
+	}
+	return fmt.Sprintf("%dx%d", bestW, bestH), true
+}
+
 func ComputeSize(ratio, resolution string) string {
 	parts := strings.Split(ratio, ":")
 	if len(parts) != 2 {

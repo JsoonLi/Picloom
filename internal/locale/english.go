@@ -172,6 +172,7 @@ var english = map[string]string{
 	"图片分辨率只支持 2K 或 4K。":  "Only 2K and 4K resolutions are supported.",
 	"图片复制失败。":            "The image couldn't be copied.",
 	"图片尺寸无效。":            "Invalid image size.",
+	"尺寸超出官方上限，已自动从 %s 收缩为 %s": "The size exceeds the official limit and was reduced from %s to %s.",
 	"图片已复制。":             "Image copied.",
 	"图片已导出。":             "Image exported.",
 	"图片已生成并保存到本机作品库。":    "The image is generated and saved to your library.",

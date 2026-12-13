@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"image2ai/internal/generation"
 	"image2ai/internal/locale"
 )
 
@@ -181,46 +182,55 @@ func (a *App) batchShared(c *ui.Context) {
 func (a *App) batchOptions(c *ui.Context, narrow bool) {
 	b := a.batch
 	control := func(e ui.Element) ui.Element { return e.Height(32).Padding(4, 12).Radius(8) }
-	ui.Row(c.Key("batch-options")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		labels, _, choices := a.modelChoices()
-		current := ""
-		for label, choice := range choices {
-			if choice.providerID == b.providerID && choice.model == b.model {
-				current = label
+	ui.Column(c.Key("batch-options-column")).FillWidth().Gap(6).Children(func() {
+		ui.Row(c.Key("batch-options")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			labels, _, choices := a.modelChoices()
+			current := ""
+			for label, choice := range choices {
+				if choice.providerID == b.providerID && choice.model == b.model {
+					current = label
+				}
 			}
-		}
-		model := control(ui.Select(c.Key("batch-model"), &current, labels).Label(locale.T("批量模型"))).Width(240).MaxWidthPercent(100)
-		if narrow {
-			model.FillWidth()
-		}
-		if model.Changed() {
-			choice := choices[current]
-			b.providerID, b.model = choice.providerID, choice.model
-			a.reconcileBatch()
-			a.loadBatchPricing()
-		}
-		ratio := ratioLabel(b.ratio)
-		ratioWidth := float32(128)
-		if locale.Current() == locale.English {
-			ratioWidth = 184
-		}
-		if control(ui.Select(c.Key("batch-ratio"), &ratio, ratioLabels())).Label(locale.T("批量画面比例")).Width(ratioWidth).Changed() {
-			b.ratio, _, _ = strings.Cut(ratio, " ")
-		}
-		resolutions := []string{}
-		if p := a.batchProvider(); p != nil {
-			for _, r := range p.Resolutions {
-				resolutions = append(resolutions, strings.ToUpper(r))
+			model := control(ui.Select(c.Key("batch-model"), &current, labels).Label(locale.T("批量模型"))).Width(240).MaxWidthPercent(100)
+			if narrow {
+				model.FillWidth()
 			}
-		}
-		resolution := strings.ToUpper(b.resolution)
-		if control(ui.Select(c.Key("batch-resolution"), &resolution, resolutions)).Label(locale.T("批量分辨率")).Width(88).Changed() {
-			b.resolution = strings.ToLower(resolution)
-		}
-		formats := []string{locale.T("默认格式"), "PNG", "JPEG", "WebP"}
-		format := map[string]string{"": formats[0], "png": "PNG", "jpeg": "JPEG", "webp": "WebP"}[b.outputFormat]
-		if control(ui.Select(c.Key("batch-format"), &format, formats)).Label(locale.T("批量输出格式")).Width(112).Changed() {
-			b.outputFormat = map[string]string{"PNG": "png", "JPEG": "jpeg", "WebP": "webp"}[format]
+			if model.Changed() {
+				choice := choices[current]
+				b.providerID, b.model = choice.providerID, choice.model
+				a.reconcileBatch()
+				a.loadBatchPricing()
+			}
+			ratio := ratioLabel(b.ratio)
+			ratioWidth := float32(128)
+			if locale.Current() == locale.English {
+				ratioWidth = 184
+			}
+			if control(ui.Select(c.Key("batch-ratio"), &ratio, ratioLabels())).Label(locale.T("批量画面比例")).Width(ratioWidth).Changed() {
+				b.ratio, _, _ = strings.Cut(ratio, " ")
+			}
+			resolutions := []string{}
+			if p := a.batchProvider(); p != nil {
+				for _, r := range p.Resolutions {
+					resolutions = append(resolutions, strings.ToUpper(r))
+				}
+			}
+			resolution := strings.ToUpper(b.resolution)
+			if control(ui.Select(c.Key("batch-resolution"), &resolution, resolutions)).Label(locale.T("批量分辨率")).Width(88).Changed() {
+				b.resolution = strings.ToLower(resolution)
+			}
+			formats := []string{locale.T("默认格式"), "PNG", "JPEG", "WebP"}
+			format := map[string]string{"": formats[0], "png": "PNG", "jpeg": "JPEG", "webp": "WebP"}[b.outputFormat]
+			if control(ui.Select(c.Key("batch-format"), &format, formats)).Label(locale.T("批量输出格式")).Width(112).Changed() {
+				b.outputFormat = map[string]string{"PNG": "png", "JPEG": "jpeg", "WebP": "webp"}[format]
+			}
+		})
+		if p := a.batchProvider(); p != nil && p.IsOfficialOpenAI() {
+			original := computeSize(b.ratio, b.resolution)
+			if adjusted, changed := generation.FitImageSize(original, generation.OfficialOpenAIMaxImageEdge, generation.OfficialOpenAIMaxImagePixels); changed {
+				message := fmt.Sprintf(locale.T("尺寸超出官方上限，已自动从 %s 收缩为 %s"), dimensionsLabel(original), dimensionsLabel(adjusted))
+				ui.Text(c.Key("batch-size-adjustment"), message).FillWidth().MaxLines(2).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
+			}
 		}
 	})
 }

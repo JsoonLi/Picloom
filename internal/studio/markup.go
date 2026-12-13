@@ -20,6 +20,7 @@ type markupEditor struct {
 	exactSize                                       string
 	source, prompt, providerID, model, outputFormat string
 	ratio, resolution                               string
+	official                                        bool
 	picture                                         *ui.Bitmap
 	size                                            image.Point
 	view                                            imageView
@@ -49,7 +50,8 @@ func (a *App) loadMarkupWithBase(read func() ([]byte, error), direct bool, base 
 	if a.updateRestarting() {
 		return
 	}
-	e := &markupEditor{providerID: a.providerID, model: a.model, outputFormat: a.outputFormat, ratio: "auto", resolution: "auto", tool: "pen", weight: "中", busy: true, direct: direct}
+	p := a.provider()
+	e := &markupEditor{providerID: a.providerID, model: a.model, outputFormat: a.outputFormat, ratio: "auto", resolution: "auto", official: p != nil && p.IsOfficialOpenAI(), tool: "pen", weight: "中", busy: true, direct: direct}
 	e.baseMarkup = base
 	if base != "" {
 		e.prompt = a.prompt
@@ -300,6 +302,10 @@ func (e *markupEditor) requestSize() (string, error) {
 		if _, err := fmt.Sscanf(e.exactSize, "%dx%d", &w, &h); err != nil || fmt.Sprintf("%dx%d", w, h) != e.exactSize || w < 256 || h < 256 || w > 8192 || h > 8192 || w%16 != 0 || h%16 != 0 {
 			return "", errors.New(locale.T("原输出尺寸无效，请重新选择画面比例或分辨率。"))
 		}
+		if e.official {
+			size, _ := generation.FitImageSize(e.exactSize, generation.OfficialOpenAIMaxImageEdge, generation.OfficialOpenAIMaxImagePixels)
+			return size, nil
+		}
 		return e.exactSize, nil
 	}
 	if e.ratio == "auto" && e.resolution == "auto" {
@@ -318,6 +324,9 @@ func (e *markupEditor) requestSize() (string, error) {
 		return "", errors.New(locale.T("请选择有效的画面比例。"))
 	}
 	size := generation.ComputeSize(ratio, e.resolution)
+	if e.official {
+		size, _ = generation.FitImageSize(size, generation.OfficialOpenAIMaxImageEdge, generation.OfficialOpenAIMaxImagePixels)
+	}
 	var width, height int
 	if _, err := fmt.Sscanf(size, "%dx%d", &width, &height); err != nil || width > 8192 || height > 8192 {
 		return "", errors.New(locale.T("此比例的输出边长超过 8192 像素，请降低分辨率或选择其他比例。"))

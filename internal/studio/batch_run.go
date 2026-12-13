@@ -31,6 +31,7 @@ type batchRun struct {
 	paused        bool
 	active        int
 	parallel      float64
+	official      bool
 	ctx           context.Context
 	cancel        context.CancelFunc
 	list          ui.ListState
@@ -38,7 +39,7 @@ type batchRun struct {
 
 func (r *batchRun) request() batchRequest {
 	m := r.meta
-	return batchRequest{batchID: m.ID, prompt: m.Prompt, providerID: m.ProviderID, model: m.Model, sizeMode: m.SizeMode, ratio: m.Ratio, resolution: m.Resolution, outputFormat: m.OutputFormat, shared: append([]domain.Reference(nil), r.shared...)}
+	return batchRequest{batchID: m.ID, prompt: m.Prompt, providerID: m.ProviderID, model: m.Model, sizeMode: m.SizeMode, ratio: m.Ratio, resolution: m.Resolution, outputFormat: m.OutputFormat, official: r.official, shared: append([]domain.Reference(nil), r.shared...)}
 }
 
 func (r *batchRun) counts() (done, failed, waiting int) {
@@ -134,7 +135,7 @@ func (a *App) startBatch() {
 	a.saveBatchPreferences()
 	request := b.request()
 	provider := a.batchProvider()
-	run := &batchRun{key: newID(), creating: true, running: true, parallel: b.parallel, shared: request.shared}
+	run := &batchRun{key: newID(), creating: true, running: true, parallel: b.parallel, official: request.official, shared: request.shared}
 	run.meta = domain.Batch{CreatedAt: time.Now().UnixMilli(), Prompt: strings.TrimRight(b.prompt, "\n"), ProviderID: b.providerID, ProviderName: provider.Name, Model: b.model, SizeMode: request.sizeMode, Ratio: b.ratio, Resolution: b.resolution, OutputFormat: b.outputFormat, Concurrency: int(b.parallel), OutputDirectory: b.outputDir, SharedNames: []string{}}
 	var shared [][]byte
 	for _, ref := range request.shared {

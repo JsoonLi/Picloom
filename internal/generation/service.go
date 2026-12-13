@@ -29,7 +29,11 @@ type Service struct {
 	Timeout time.Duration
 }
 
-func New(store domain.Store) *Service { return &Service{store: store, Timeout: 5 * time.Minute} }
+// DefaultTimeout leaves room for image providers that queue or render slowly;
+// a recent compatible-provider request completed after more than five minutes.
+const DefaultTimeout = 10 * time.Minute
+
+func New(store domain.Store) *Service { return &Service{store: store, Timeout: DefaultTimeout} }
 func newID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -176,7 +180,7 @@ func (s *Service) Generate(parent context.Context, args domain.GenerateArgs, onP
 	progress(8, locale.T("准备请求"), "generating", "")
 	timeout := s.Timeout
 	if timeout <= 0 {
-		timeout = 5 * time.Minute
+		timeout = DefaultTimeout
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()

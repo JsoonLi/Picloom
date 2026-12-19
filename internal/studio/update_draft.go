@@ -12,7 +12,7 @@ func (a *App) updateDraft() domain.UpdateDraft {
 		Prompt: a.prompt, References: append([]domain.Reference(nil), a.references...),
 		Size: a.draftSize, Markup: a.draftMarkup,
 		Preferences: domain.GenerationPreferences{ProviderID: a.providerID, Model: a.model,
-			Ratio: a.ratio, Resolution: a.resolution, OutputFormat: a.outputFormat,
+			Ratio: a.ratio, Resolution: a.resolution, OutputFormat: a.outputFormat, AutoUpscale: a.autoUpscale,
 			GIFSize: a.gifSize, GIFFrameCount: a.gifFrameCount, GIFFrameDurationMS: a.gifFrameDurationMS},
 	}
 	for _, task := range a.jobs {
@@ -45,6 +45,7 @@ func (a *App) restoreUpdateDraft(draft *domain.UpdateDraft, thumbs map[string]*u
 	p := draft.Preferences
 	a.providerID, a.model, a.ratio, a.resolution = p.ProviderID, p.Model, p.Ratio, p.Resolution
 	a.outputFormat = p.OutputFormat
+	a.autoUpscale = p.AutoUpscale
 	a.gifSize, a.gifFrameCount, a.gifFrameDurationMS = p.GIFSize, p.GIFFrameCount, p.GIFFrameDurationMS
 	for _, failed := range draft.FailedJobs {
 		a.jobs = append(a.jobs, &job{Args: failed.Args, Progress: failed.Progress, ProviderName: failed.ProviderName})

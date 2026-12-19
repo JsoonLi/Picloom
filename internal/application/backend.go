@@ -4,6 +4,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image2ai/internal/domain"
 	"image2ai/internal/generation"
 	"image2ai/internal/locale"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 	"unicode/utf16"
 )
 
@@ -40,12 +42,13 @@ func (b *Backend) SaveProxy(proxy domain.ProxyConfig) (domain.Config, error) {
 	return b.Store.UpdateConfig(func(c *domain.Config) error { c.Proxy = proxy; return nil })
 }
 
-// UpscaleWork returns a new work upscaled from id by mode ("2x" or "4k").
-func (b *Backend) UpscaleWork(ctx context.Context, id, mode string) (domain.ImageRecord, error) {
-	config, err := b.Store.ReadConfig()
-	if err != nil {
-		return domain.ImageRecord{}, err
-	}
+// UpscaleWork replaces work id's image with an upscaled copy (mode "2x" or
+// "4k") and updates its dimensions in place.
+func (b *Backend) UpscaleWork(ctx context.Context, id, mode string, progress func(domain.UpscaleProgress)) (domain.ImageRecord, error) {
+	return b.upscaleRecord(ctx, id, mode, progress)
+}
+
+func (b *Backend) upscaleRecord(ctx context.Context, id, mode string, progress func(domain.UpscaleProgress)) (domain.ImageRecord, error) {
 	page, err := b.Store.List(domain.HistoryQuery{All: true})
 	if err != nil {
 		return domain.ImageRecord{}, err
@@ -70,11 +73,20 @@ func (b *Backend) UpscaleWork(ctx context.Context, id, mode string) (domain.Imag
 	if err != nil {
 		return domain.ImageRecord{}, err
 	}
-	upscaled, err := b.Generator.Upscale(ctx, data, mode)
+	upscaled, err := b.Generator.Upscale(ctx, data, mode, func(done, total int) {
+		if progress != nil {
+			progress(domain.UpscaleProgress{Done: done, Total: total})
+		}
+	})
 	if err != nil {
 		return domain.ImageRecord{}, err
 	}
-	return b.Generator.SaveUpscaled(config, source, upscaled, generation.UpscaleTag(mode))
+	updated, err := b.Generator.ReplaceWithUpscaled(source, upscaled)
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	_ = b.Store.ForgetThumbnails(id)
+	return updated, nil
 }
 func (b *Backend) SaveTheme(theme string) (domain.Config, error) {
 	if theme != "system" && theme != "light" && theme != "dark" {
@@ -162,6 +174,9 @@ func (b *Backend) SavePreferences(p domain.GenerationPreferences) (domain.Config
 	if !valid || !generation.ValidOutputFormat(p.OutputFormat) || (p.Resolution != "2k" && p.Resolution != "4k") || len(utf16.Encode([]rune(p.ProviderID))) > 200 || len(utf16.Encode([]rune(p.Model))) > 200 {
 		return domain.Config{}, errors.New(locale.T("生成偏好无效。"))
 	}
+	if p.AutoUpscale != "" && p.AutoUpscale != "4k" && p.AutoUpscale != "off" {
+		return domain.Config{}, errors.New(locale.T("生成偏好无效。"))
+	}
 	return b.Store.UpdateConfig(func(c *domain.Config) error { c.GenerationPreferences = p; return nil })
 }
 func (b *Backend) DiscoverModels(ctx context.Context, p domain.Provider) ([]string, error) {
@@ -171,7 +186,68 @@ func (b *Backend) DiscoverPricing(ctx context.Context, id string) ([]domain.Mode
 	return b.Generator.DiscoverPricing(ctx, id)
 }
 func (b *Backend) Generate(ctx context.Context, args domain.GenerateArgs, progress func(domain.Progress)) (domain.ImageRecord, error) {
-	return b.Generator.Generate(ctx, args, progress)
+	config, err := b.Store.ReadConfig()
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	auto := config.GenerationPreferences.AutoUpscale != "off"
+	var heldCompleted *domain.Progress
+	report := progress
+	if auto && progress != nil {
+		report = func(p domain.Progress) {
+			if p.Status == "completed" || p.Progress >= 100 {
+				copy := p
+				heldCompleted = &copy
+				return
+			}
+			progress(p)
+		}
+	}
+	record, err := b.Generator.Generate(ctx, args, report)
+	if err != nil {
+		return record, err
+	}
+	if auto && upscalableWork(record) && int64(record.Width)*int64(record.Height) < generation.Upscale4KPixels {
+		started := time.Now()
+		updated, upscaleErr := b.upscaleRecord(ctx, record.ID, generation.UpscaleMode4K, func(p domain.UpscaleProgress) {
+			if progress == nil {
+				return
+			}
+			stage := fmt.Sprintf(locale.T("正在超分 4K…（预计约 %d 秒）"), generation.EstimateUpscaleSeconds(record.Width, record.Height, generation.UpscaleMode4K))
+			value := 80
+			if p.Total > 0 && p.Done > 0 {
+				percent := p.Done * 100 / p.Total
+				value = 80 + percent*18/100
+				if p.Done >= p.Total {
+					stage = fmt.Sprintf(locale.T("正在超分 4K… %d%%（正在收尾）"), percent)
+				} else {
+					elapsed := time.Since(started)
+					remaining := time.Duration(float64(elapsed) / float64(p.Done) * float64(p.Total-p.Done))
+					stage = fmt.Sprintf(locale.T("正在超分 4K… %d%%（预计剩余 %d 秒）"), percent, max(1, int(remaining.Seconds()+0.999)))
+				}
+			}
+			progress(domain.Progress{JobID: args.JobID, Progress: value, Stage: stage, Status: "generating"})
+		})
+		if upscaleErr == nil {
+			record = updated
+		}
+	}
+	if progress != nil {
+		if heldCompleted != nil {
+			progress(*heldCompleted)
+		} else {
+			progress(domain.Progress{JobID: args.JobID, Progress: 100, Stage: locale.T("已完成"), Status: "completed"})
+		}
+	}
+	return record, nil
+}
+
+func upscalableWork(record domain.ImageRecord) bool {
+	switch record.MIMEType {
+	case "image/png", "image/jpeg", "image/webp":
+		return record.Width > 0 && record.Height > 0
+	}
+	return false
 }
 func (b *Backend) ListHistory(q domain.HistoryQuery) (domain.HistoryPage, error) {
 	return b.Store.List(q)

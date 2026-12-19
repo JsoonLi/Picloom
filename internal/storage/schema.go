@@ -139,6 +139,12 @@ func validateConfig(raw []byte) error {
 				return errors.New(locale.T("输出格式无效"))
 			}
 		}
+		if raw, ok := prefs["autoUpscale"]; ok {
+			var mode string
+			if string(raw) == "null" || json.Unmarshal(raw, &mode) != nil || !member(mode, "", "4k", "off") {
+				return errors.New(locale.T("生成偏好无效"))
+			}
+		}
 		for key, bounds := range map[string][2]int{"gifFrameCount": {2, 64}, "gifFrameDurationMs": {20, 2000}} {
 			if raw, ok := prefs[key]; ok {
 				var value int

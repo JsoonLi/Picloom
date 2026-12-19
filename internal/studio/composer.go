@@ -92,6 +92,19 @@ func (a *App) composer(c *ui.Context, narrow bool) {
 		if price != "" {
 			ui.Text(c.Key("generation-price"), price).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
 		}
+		autoUpscale := a.autoUpscale != "off"
+		autoBox := ui.Checkbox(c.Key("auto-upscale"), &autoUpscale, locale.T("自动超分")).Label(locale.T("生成后自动超分"))
+		if a.outputFormat == "gif" || a.outputFormat == "svg" {
+			autoBox.Disabled(true)
+		}
+		if autoBox.Changed() {
+			if autoUpscale {
+				a.autoUpscale = "4k"
+			} else {
+				a.autoUpscale = "off"
+			}
+			a.savePreferences()
+		}
 		if adjusted, original, changed := a.adjustedRequestSize(); changed {
 			message := fmt.Sprintf(locale.T("尺寸超出官方上限，已自动从 %s 收缩为 %s"), dimensionsLabel(original), dimensionsLabel(adjusted))
 			ui.Text(c.Key("generation-size-adjustment"), message).Grow(1).Basis(220).MinWidth(0).MaxLines(2).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted)
@@ -398,7 +411,7 @@ func (a *App) startJob(args domain.GenerateArgs, name string) {
 }
 
 func (a *App) savePreferences() {
-	prefs := domain.GenerationPreferences{ProviderID: a.providerID, Model: a.model, Ratio: a.ratio, Resolution: a.resolution, OutputFormat: a.outputFormat}
+	prefs := domain.GenerationPreferences{ProviderID: a.providerID, Model: a.model, Ratio: a.ratio, Resolution: a.resolution, OutputFormat: a.outputFormat, AutoUpscale: a.autoUpscale}
 	prefs.GIFSize = a.gifSize
 	prefs.GIFFrameCount = a.gifFrameCount
 	prefs.GIFFrameDurationMS = a.gifFrameDurationMS

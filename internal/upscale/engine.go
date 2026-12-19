@@ -82,8 +82,9 @@ func TargetSize(width, height int, mode string) (int, int, error) {
 }
 
 // Infer returns a new PNG with the image enlarged by mode (Mode2x or Mode4K)
-// using the built-in CPU model.
-func Infer(data []byte, mode string) ([]byte, error) {
+// using the built-in CPU model. onProgress, when set, is called with the
+// number of processed tiles and the total tile count.
+func Infer(data []byte, mode string, onProgress func(done, total int)) ([]byte, error) {
 	if mode != Mode2x && mode != Mode4K {
 		return nil, errors.New(locale.T("超分方式无效。"))
 	}
@@ -118,7 +119,7 @@ func Infer(data []byte, mode string) ([]byte, error) {
 
 	inferMu.Lock()
 	big := image.NewNRGBA(image.Rect(0, 0, width*Scale, height*Scale))
-	err = runTiles(src, big)
+	err = runTiles(src, big, onProgress)
 	inferMu.Unlock()
 	if err != nil {
 		return nil, err
@@ -234,8 +235,15 @@ func extractGzip(dest string, packed []byte) error {
 	return os.Rename(name, dest)
 }
 
-func runTiles(src, big *image.NRGBA) error {
+func runTiles(src, big *image.NRGBA, onProgress func(done, total int)) error {
 	width, height := src.Bounds().Dx(), src.Bounds().Dy()
+	tilesX := (width + Tile - 1) / Tile
+	tilesY := (height + Tile - 1) / Tile
+	total := tilesX * tilesY
+	done := 0
+	if onProgress != nil {
+		onProgress(0, total)
+	}
 	for y0 := 0; y0 < height; y0 += Tile {
 		tileHeight := min(Tile, height-y0)
 		for x0 := 0; x0 < width; x0 += Tile {
@@ -291,6 +299,10 @@ func runTiles(src, big *image.NRGBA) error {
 				}
 			}
 			value.Destroy()
+			done++
+			if onProgress != nil {
+				onProgress(done, total)
+			}
 		}
 	}
 	return nil

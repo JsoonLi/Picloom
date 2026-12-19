@@ -47,6 +47,9 @@ func TestChosenDirectoryAliasRoundTrip(t *testing.T) {
 	if _, err = backend.SaveProxy(domain.ProxyConfig{Mode: "direct"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = store.UpdateConfig(func(c *domain.Config) error { c.GenerationPreferences.AutoUpscale = "off"; return nil }); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = backend.SaveImageDirectory(alias); err != nil {
 		t.Fatal(err)
 	}

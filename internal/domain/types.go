@@ -54,10 +54,13 @@ type GenerationPreferences struct {
 	GIFFrameDurationMS int    `json:"gifFrameDurationMs,omitempty"`
 	GIFSize            string `json:"gifSize,omitempty"`
 	OutputFormat       string `json:"outputFormat,omitempty"`
-	ProviderID         string `json:"providerId"`
-	Model              string `json:"model"`
-	Ratio              string `json:"ratio"`
-	Resolution         string `json:"resolution"`
+	// AutoUpscale is "4k" (or empty, the default) to upscale each generated
+	// image to the 4K pixel budget, "off" to keep the generated size.
+	AutoUpscale string `json:"autoUpscale,omitempty"`
+	ProviderID  string `json:"providerId"`
+	Model       string `json:"model"`
+	Ratio       string `json:"ratio"`
+	Resolution  string `json:"resolution"`
 }
 type Config struct {
 	GenerationPreferences GenerationPreferences `json:"generationPreferences"`
@@ -135,6 +138,12 @@ type Progress struct {
 	Stage    string `json:"stage"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+}
+
+// UpscaleProgress reports how many model tiles of an upscale have finished.
+type UpscaleProgress struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
 }
 type Reference struct {
 	ID      string
@@ -243,8 +252,9 @@ type Backend interface {
 	DiscoverModels(context.Context, Provider) ([]string, error)
 	DiscoverPricing(context.Context, string) ([]ModelPricing, error)
 	Generate(context.Context, GenerateArgs, func(Progress)) (ImageRecord, error)
-	// UpscaleWork returns a new work upscaled from id by mode ("2x" or "4k").
-	UpscaleWork(context.Context, string, string) (ImageRecord, error)
+	// UpscaleWork replaces work id's image with an upscaled copy (mode "2x" or
+	// "4k"), updating its dimensions in place.
+	UpscaleWork(context.Context, string, string, func(UpscaleProgress)) (ImageRecord, error)
 	ListHistory(HistoryQuery) (HistoryPage, error)
 	Favorite(string, bool) (ImageRecord, error)
 	Delete(string) error

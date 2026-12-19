@@ -53,6 +53,7 @@ type App struct {
 	config                                       domain.Config
 	prompt, providerID, model, ratio, resolution string
 	outputFormat                                 string
+	autoUpscale                                  string
 	draftSize, draftMarkup                       string
 	gifSize                                      string
 	gifFrameCount, gifFrameDurationMS            int
@@ -108,6 +109,9 @@ type App struct {
 	draftColorTheme                              string
 	draftLanguage                                string
 	upscaleBusy                                  bool
+	upscaleStarted                               time.Time
+	upscaleEstimateSeconds                       int
+	upscaleDone, upscaleTotal                    int
 	saving                                       bool
 	discoverBusy                                 bool
 	modelRequest                                 uint64
@@ -209,6 +213,7 @@ func (a *App) start() {
 			a.loadBatchRuns()
 			p := config.GenerationPreferences
 			a.outputFormat = p.OutputFormat
+			a.autoUpscale = p.AutoUpscale
 			a.gifSize = p.GIFSize
 			if a.gifSize == "" {
 				a.gifSize = generation.DefaultGIFSize

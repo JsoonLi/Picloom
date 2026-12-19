@@ -488,6 +488,17 @@ func (s *Store) isClosed() bool {
 	return s.closed
 }
 
+// ForgetThumbnails drops every cached thumbnail of id, used after its image
+// is replaced in place.
+func (s *Store) ForgetThumbnails(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return ErrClosed
+	}
+	return s.removeThumbnails(id)
+}
+
 // removeThumbnails deletes every cached size of an image's thumbnail.
 func (s *Store) removeThumbnails(id string) error {
 	root, err := os.OpenRoot(s.root)

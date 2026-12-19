@@ -37,6 +37,9 @@ func TestChosenImageDirectoryHoldsNewWorksAndKeepsEarlierOnes(t *testing.T) {
 	if _, err = backend.SaveProxy(domain.ProxyConfig{Mode: "direct"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = store.UpdateConfig(func(c *domain.Config) error { c.GenerationPreferences.AutoUpscale = "off"; return nil }); err != nil {
+		t.Fatal(err)
+	}
 	args := domain.GenerateArgs{Prompt: "作品", ProviderID: "local", Model: "m", Size: "1024x1024"}
 	first, err := backend.Generate(context.Background(), args, nil)
 	if err != nil {

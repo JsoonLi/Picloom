@@ -2,12 +2,14 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image2ai/internal/domain"
+	"image2ai/internal/locale"
 	"image2ai/internal/upscale"
+	"math"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 // Modes accepted by Upscale and UpscaleWork.
@@ -20,12 +22,27 @@ const (
 // 3840x2160 budget of the built-in Real-ESRGAN model wrapper.
 const Upscale4KPixels = upscale.Budget4KPixels
 
-// Upscale runs the built-in CPU super-resolution model over data.
-func (s *Service) Upscale(ctx context.Context, data []byte, mode string) ([]byte, error) {
+// EstimateUpscaleSeconds gives a rough duration for an upscale on this CPU,
+// used for the interface's estimated time.
+func EstimateUpscaleSeconds(width, height int, mode string) int {
+	if width <= 0 || height <= 0 {
+		return 0
+	}
+	pixels := int64(width) * int64(height)
+	seconds := float64(pixels)/1e6*29 + 2
+	if mode == UpscaleMode4K {
+		seconds += 3
+	}
+	return max(1, int(math.Ceil(seconds)))
+}
+
+// Upscale runs the built-in CPU super-resolution model over data, calling
+// onProgress after each processed tile.
+func (s *Service) Upscale(ctx context.Context, data []byte, mode string, onProgress func(done, total int)) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	result, err := upscale.Infer(data, mode)
+	result, err := upscale.Infer(data, mode, onProgress)
 	if err != nil {
 		return nil, err
 	}
@@ -35,45 +52,81 @@ func (s *Service) Upscale(ctx context.Context, data []byte, mode string) ([]byte
 	return result, nil
 }
 
-// SaveUpscaled stores upscaled image bytes as a new work derived from source.
-// tag " ×2" or " 4K" is appended to the provider name to tell the results apart.
-func (s *Service) SaveUpscaled(config domain.Config, source domain.ImageRecord, data []byte, tag string) (domain.ImageRecord, error) {
+// ReplaceWithUpscaled replaces the source work's image with upscaled bytes
+// and updates its dimensions in place, keeping its ID, prompt and references.
+func (s *Service) ReplaceWithUpscaled(source domain.ImageRecord, data []byte) (domain.ImageRecord, error) {
 	mime, width, height, err := decodeImage(data)
 	if err != nil {
 		return domain.ImageRecord{}, err
 	}
-	id := newID()
-	base, components := s.store.Root(), []string{"image-gen"}
-	if config.ImageDirectory != "" {
-		base, components = config.ImageDirectory, nil
+	if source.ImagePath == "" {
+		return domain.ImageRecord{}, errors.New(locale.T("历史记录不存在。"))
 	}
-	directory, err := safeDirectory(base, append(components, "images")...)
+	directory := filepath.Dir(source.ImagePath)
+	extension := imageExtension(mime)
+	finalPath := filepath.Join(directory, source.ID+"."+extension)
+	temp, err := os.CreateTemp(directory, ".upscale-*."+extension)
 	if err != nil {
+		return domain.ImageRecord{}, errors.New(locale.T("无法保存图片。"))
+	}
+	tempName := temp.Name()
+	if _, err = temp.Write(data); err == nil {
+		err = temp.Close()
+	} else {
+		temp.Close()
+	}
+	if err == nil {
+		err = os.Chmod(tempName, 0600)
+	}
+	if err != nil {
+		_ = os.Remove(tempName)
+		return domain.ImageRecord{}, errors.New(locale.T("无法保存完整图片。"))
+	}
+	backup := ""
+	samePath := finalPath == source.ImagePath
+	if samePath {
+		backup = finalPath + ".old-" + newID()
+		if err = os.Rename(finalPath, backup); err != nil {
+			_ = os.Remove(tempName)
+			return domain.ImageRecord{}, errors.New(locale.T("无法保存图片。"))
+		}
+	} else if err = os.Rename(tempName, finalPath); err != nil {
+		_ = os.Remove(tempName)
+		return domain.ImageRecord{}, errors.New(locale.T("无法保存图片。"))
+	}
+	if samePath {
+		if err = os.Rename(tempName, finalPath); err != nil {
+			_ = os.Rename(backup, finalPath)
+			_ = os.Remove(tempName)
+			return domain.ImageRecord{}, errors.New(locale.T("无法保存图片。"))
+		}
+	}
+	updated := source
+	err = s.store.ChangeHistory(func(rows *[]domain.ImageRecord) error {
+		for i := range *rows {
+			if (*rows)[i].ID != source.ID {
+				continue
+			}
+			row := &(*rows)[i]
+			row.MIMEType, row.Width, row.Height = mime, width, height
+			row.Size = fmt.Sprintf("%dx%d", width, height)
+			row.ImagePath = finalPath
+			updated = *row
+			return nil
+		}
+		return errors.New(locale.T("历史记录不存在。"))
+	})
+	if err != nil {
+		_ = os.Remove(finalPath)
+		if samePath {
+			_ = os.Rename(backup, finalPath)
+		}
 		return domain.ImageRecord{}, err
 	}
-	imagePath := filepath.Join(directory, id+"."+imageExtension(mime))
-	if err = writeImage(imagePath, data); err != nil {
-		return domain.ImageRecord{}, err
+	if samePath {
+		_ = os.Remove(backup)
+	} else {
+		_ = os.Remove(source.ImagePath)
 	}
-	record := domain.ImageRecord{
-		ID: id, Prompt: source.Prompt, ProviderID: source.ProviderID, ProviderName: source.ProviderName + tag,
-		Model: source.Model, Size: fmt.Sprintf("%dx%d", width, height), CreatedAt: time.Now().UnixMilli(),
-		ImagePath: imagePath, MIMEType: mime, Width: width, Height: height, ReferenceCount: 0, ReferencePaths: []string{},
-	}
-	if err = s.store.ChangeHistory(func(rows *[]domain.ImageRecord) error {
-		*rows = append([]domain.ImageRecord{record}, (*rows)...)
-		return nil
-	}); err != nil {
-		_ = os.Remove(imagePath)
-		return domain.ImageRecord{}, err
-	}
-	return record, nil
-}
-
-// UpscaleTag names an upscale result in the provider label.
-func UpscaleTag(mode string) string {
-	if mode == upscale.Mode4K {
-		return " 4K"
-	}
-	return " ×2"
+	return updated, nil
 }

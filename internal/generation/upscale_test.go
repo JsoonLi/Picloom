@@ -9,6 +9,7 @@ import (
 	"image2ai/internal/domain"
 	"image2ai/internal/upscale"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -25,9 +26,15 @@ func TestUpscaleRunsBuiltInModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := New(&memoryStore{root: t.TempDir(), config: domain.Config{Proxy: domain.ProxyConfig{Mode: "direct"}}})
-	out, err := service.Upscale(context.Background(), input.Bytes(), UpscaleMode2x)
+	var lastDone, lastTotal int
+	out, err := service.Upscale(context.Background(), input.Bytes(), UpscaleMode2x, func(done, total int) {
+		lastDone, lastTotal = done, total
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if lastDone != 1 || lastTotal != 1 {
+		t.Fatalf("the progress callback must report the finished tile: %d/%d", lastDone, lastTotal)
 	}
 	decoded, err := png.Decode(bytes.NewReader(out))
 	if err != nil {
@@ -42,7 +49,7 @@ func TestUpscaleRunsBuiltInModel(t *testing.T) {
 	if _, _, _, alpha := decoded.At(24, 16).RGBA(); alpha != 0xffff {
 		t.Fatalf("opaque center must stay opaque: %d", alpha)
 	}
-	if _, err := service.Upscale(context.Background(), input.Bytes(), "bigger"); err == nil {
+	if _, err := service.Upscale(context.Background(), input.Bytes(), "bigger", nil); err == nil {
 		t.Fatal("an unknown upscale mode must be refused")
 	}
 }
@@ -65,26 +72,33 @@ func TestUpscaleTargets(t *testing.T) {
 	}
 }
 
-func TestSaveUpscaledStoresANewWork(t *testing.T) {
+func TestReplaceWithUpscaledKeepsTheWork(t *testing.T) {
 	store := &memoryStore{root: t.TempDir(), config: domain.Config{Proxy: domain.ProxyConfig{Mode: "direct"}}}
 	service := New(store)
-	source := domain.ImageRecord{ID: "source", Prompt: "红苹果", ProviderID: "local", ProviderName: "本地", Model: "fixture-image"}
-	record, err := service.SaveUpscaled(store.config, source, fixturePNG(), UpscaleTag(UpscaleMode2x))
+	imageDir := filepath.Join(store.root, "image-gen", "images")
+	if err := os.MkdirAll(imageDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := domain.ImageRecord{ID: "source", Prompt: "红苹果", ProviderID: "local", ProviderName: "本地", Model: "fixture-image", MIMEType: "image/png", Width: 2, Height: 2, Size: "2x2", ImagePath: filepath.Join(imageDir, "source.png")}
+	if err := os.WriteFile(source.ImagePath, fixturePNG(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ChangeHistory(func(rows *[]domain.ImageRecord) error { *rows = append(*rows, source); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	record, err := service.ReplaceWithUpscaled(source, fixturePNG())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.ID == source.ID || record.ProviderName != "本地 ×2" || record.ProviderID != "local" || record.Model != "fixture-image" || record.Prompt != "红苹果" || record.Width != 4 || record.Height != 3 {
-		t.Fatalf("upscaled record wrong: %+v", record)
+	if record.ID != source.ID || record.ProviderName != "本地" || record.ProviderID != "local" || record.Model != "fixture-image" || record.Prompt != "红苹果" || record.Width != 4 || record.Height != 3 || record.Size != "4x3" || record.ImagePath != source.ImagePath {
+		t.Fatalf("replaced record wrong: %+v", record)
 	}
 	data, err := os.ReadFile(record.ImagePath)
 	if err != nil || string(data) != string(fixturePNG()) {
-		t.Fatalf("upscaled bytes not stored: %v", err)
+		t.Fatalf("replaced bytes not stored: %v", err)
 	}
 	rows, _ := store.ReadHistory()
 	if len(rows) != 1 || rows[0].ID != record.ID {
-		t.Fatalf("upscaled work not added to history: %+v", rows)
-	}
-	if UpscaleTag(UpscaleMode4K) != " 4K" {
-		t.Fatalf("4K tag wrong: %q", UpscaleTag(UpscaleMode4K))
+		t.Fatalf("upscaling must replace the work, not add one: %+v", rows)
 	}
 }

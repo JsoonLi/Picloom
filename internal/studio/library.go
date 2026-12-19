@@ -582,8 +582,14 @@ func (a *App) previewActions(c *ui.Context, record domain.ImageRecord) {
 			reuseButton.Children(func() { buttonContent("images", locale.T("做同款")) })
 			reuseButton.OnClick(func() { a.reuse(record); a.previewOpen = false })
 		})
-		if a.upscaleBusy {
-			settingsNote(c, locale.T("正在超分…"))
+		if upscalableRecord(record) {
+			if a.upscaleBusy {
+				settingsNote(c, a.upscaleProgressText())
+			} else {
+				settingsNote(c, fmt.Sprintf(locale.T("超分预计耗时：×2 约 %d 秒，4K 约 %d 秒"),
+					generation.EstimateUpscaleSeconds(record.Width, record.Height, generation.UpscaleMode2x),
+					generation.EstimateUpscaleSeconds(record.Width, record.Height, generation.UpscaleMode4K)))
+			}
 		}
 	})
 }
@@ -596,22 +602,45 @@ func upscalableRecord(record domain.ImageRecord) bool {
 	return false
 }
 
+func (a *App) upscaleProgressText() string {
+	if a.upscaleTotal > 0 && a.upscaleDone > 0 {
+		percent := a.upscaleDone * 100 / a.upscaleTotal
+		if a.upscaleDone >= a.upscaleTotal {
+			return fmt.Sprintf(locale.T("正在超分… %d%%（正在收尾）"), percent)
+		}
+		elapsed := time.Since(a.upscaleStarted)
+		remaining := time.Duration(float64(elapsed) / float64(a.upscaleDone) * float64(a.upscaleTotal-a.upscaleDone))
+		return fmt.Sprintf(locale.T("正在超分… %d%%（预计剩余 %d 秒）"), percent, max(1, int(remaining.Seconds()+0.999)))
+	}
+	return fmt.Sprintf(locale.T("正在超分…（预计约 %d 秒）"), a.upscaleEstimateSeconds)
+}
+
 func (a *App) upscaleWork(record domain.ImageRecord, mode string) {
 	if a.upscaleBusy || a.updateRestarting() {
 		return
 	}
 	a.upscaleBusy = true
+	a.upscaleStarted = time.Now()
+	a.upscaleEstimateSeconds = generation.EstimateUpscaleSeconds(record.Width, record.Height, mode)
+	a.upscaleDone, a.upscaleTotal = 0, 0
 	a.problem, a.notice = "", ""
 	a.run(func() func() {
-		result, err := a.backend.UpscaleWork(a.ctx, record.ID, mode)
+		result, err := a.backend.UpscaleWork(a.ctx, record.ID, mode, func(p domain.UpscaleProgress) {
+			a.post(func() { a.upscaleDone, a.upscaleTotal = p.Done, p.Total })
+		})
 		return func() {
 			a.upscaleBusy = false
+			a.upscaleDone, a.upscaleTotal = 0, 0
 			if err != nil {
 				a.problem = err.Error()
 				return
 			}
-			a.showNotice(fmt.Sprintf(locale.T("超分完成：%d×%d。"), result.Width, result.Height))
+			a.forgetThumb(record.ID)
 			a.refreshHistory()
+			if a.previewOpen && a.previewRecord != nil && a.previewRecord.ID == record.ID {
+				a.openArtwork(result)
+			}
+			a.showNotice(fmt.Sprintf(locale.T("超分完成：%d×%d。"), result.Width, result.Height))
 		}
 	})
 }

@@ -83,14 +83,17 @@ func (b *testBackend) SaveProxy(p domain.ProxyConfig) (domain.Config, error) {
 	b.config.Proxy = p
 	return b.config, nil
 }
-func (b *testBackend) UpscaleWork(_ context.Context, id, mode string) (domain.ImageRecord, error) {
+func (b *testBackend) UpscaleWork(_ context.Context, id, mode string, progress func(domain.UpscaleProgress)) (domain.ImageRecord, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.upscaleID, b.upscaleMode = id, mode
 	if b.fail != nil {
 		return domain.ImageRecord{}, b.fail
 	}
-	return domain.ImageRecord{ID: "upscaled", Width: 96, Height: 64, MIMEType: "image/png", ProviderName: "本机模拟服务 ×2"}, nil
+	if progress != nil {
+		progress(domain.UpscaleProgress{Done: 1, Total: 1})
+	}
+	return domain.ImageRecord{ID: id, Width: 96, Height: 64, Size: "96x64", MIMEType: "image/png", ProviderName: "本机模拟服务"}, nil
 }
 func (b *testBackend) SaveImageDirectory(dir string) (domain.Config, error) {
 	b.mu.Lock()

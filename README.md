@@ -39,7 +39,7 @@ You need to supply your own image service and API key. Your service provider han
 - **Output formats**: Choose PNG, JPEG, WebP, GIF, or SVG. GIF options include frame count, frame duration, and dimensions.
 - **Image library**: Search by prompt or model, filter favorites, inspect generation settings, switch between results and references in the preview, and reuse prompts and settings.
 - **Redo failed jobs**: Restore prompts, references, annotations, and generation settings to the creation area, edit them, and submit again.
-- **Built-in image upscaling**: Upscale PNG, JPEG, or WebP works by ×2 or to 4K from the work preview. A compact Real-ESRGAN model and ONNX Runtime are embedded in the app and run on the CPU with no GPU or separate service, on both Windows and macOS. When upscaling finishes the work's image and dimensions are updated in place, with an estimated duration and live remaining time shown. The composer's Auto upscale option (on by default) enlarges generated results to 4K automatically.
+- **Built-in image upscaling**: Upscale PNG, JPEG, or WebP works by ×2 or to 4K from the work preview. A compact Real-ESRGAN model and ONNX Runtime are embedded in the app and run on the CPU with no GPU or separate service, on both Windows and macOS. When upscaling finishes the work's image and dimensions are updated in place, with an estimated duration and live remaining time shown. The composer's Auto upscale option (on by default) enlarges generated results below 2K to 4K automatically.
 - **Providers and networking**: Manage multiple image services, give a service several named API keys that are tried in order, fetch model lists, set default resolutions, and use the system proxy, a direct connection, or a manual proxy.
 - **Appearance and updates**: English and Simplified Chinese interfaces, light, dark, and system themes with selectable color schemes, plus in-app updates.
 
@@ -66,7 +66,7 @@ The app embeds Real-ESRGAN general ×4 v3 (`realesr-general-x4v3`, a compact mod
 - On first use the app unpacks the embedded runtime and model into the user cache folder (`%LOCALAPPDATA%/Picloom/Upscale` on Windows, `~/Library/Caches/Picloom/Upscale` on macOS) and reuses them afterwards.
 - Two modes are offered: `×2` (doubles both edges) and `4K` (fits the image into the pixel budget of 3840×2160 while keeping its aspect ratio). Images already at the 4K pixel budget do not offer 4K upscaling. The upscaled image replaces the work's image and updates its dimensions in place.
 - PNG, JPEG, and WebP sources up to 6 million pixels are supported; transparency is preserved and results are saved as PNG.
-- The composer's Auto upscale option is on by default: after generation, PNG/JPEG/WebP results below the 4K pixel budget are enlarged to 4K (GIF and SVG are skipped). It can be switched off before generating.
+- The composer's Auto upscale option is on by default: after generation, only PNG/JPEG/WebP results below the 2K pixel budget (2048×2048) are enlarged to 4K; results already at 2K or 4K are left alone (GIF and SVG are skipped). It can be switched off before generating.
 - CPU speed depends on the processor: a 1024×1024 source enlarged to 2048×2048 takes roughly 10–30 seconds.
 
 ## Local data

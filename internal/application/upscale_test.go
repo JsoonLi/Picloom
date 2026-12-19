@@ -105,6 +105,32 @@ func TestUpscaleWorkReplacesImageInPlace(t *testing.T) {
 	}
 }
 
+func TestAutoUpscaleOnlyAppliesBelow2K(t *testing.T) {
+	for _, tc := range []struct {
+		width, height int
+		want          bool
+	}{
+		{1024, 1024, true},
+		{1536, 1024, true},
+		{1277, 1232, true},
+		{2048, 2048, false},
+		{2368, 1776, false},
+		{3527, 2352, false},
+		{4096, 4096, false},
+	} {
+		record := domain.ImageRecord{MIMEType: "image/png", Width: tc.width, Height: tc.height}
+		if got := shouldAutoUpscale(record); got != tc.want {
+			t.Fatalf("%dx%d auto upscale=%v, want %v", tc.width, tc.height, got, tc.want)
+		}
+	}
+	if shouldAutoUpscale(domain.ImageRecord{MIMEType: "image/gif", Width: 512, Height: 512}) {
+		t.Fatal("GIF works must never be auto-upscaled")
+	}
+	if upscalableWork(domain.ImageRecord{MIMEType: "image/png", Width: 0, Height: 0}) {
+		t.Fatal("works without dimensions must not be auto-upscaled")
+	}
+}
+
 func TestGenerateAutoUpscalesTo4KByDefault(t *testing.T) {
 	backend, _ := newTestBackend(t, solidPNG(t, 24, 16))
 	var stages []string

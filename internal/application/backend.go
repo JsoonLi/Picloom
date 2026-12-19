@@ -207,7 +207,7 @@ func (b *Backend) Generate(ctx context.Context, args domain.GenerateArgs, progre
 	if err != nil {
 		return record, err
 	}
-	if auto && upscalableWork(record) && int64(record.Width)*int64(record.Height) < generation.Upscale4KPixels {
+	if auto && shouldAutoUpscale(record) {
 		started := time.Now()
 		updated, upscaleErr := b.upscaleRecord(ctx, record.ID, generation.UpscaleMode4K, func(p domain.UpscaleProgress) {
 			if progress == nil {
@@ -248,6 +248,12 @@ func upscalableWork(record domain.ImageRecord) bool {
 		return record.Width > 0 && record.Height > 0
 	}
 	return false
+}
+
+// shouldAutoUpscale enlarges only images below the 2K pixel budget; a result
+// that is already 2K or 4K is not upscaled again.
+func shouldAutoUpscale(record domain.ImageRecord) bool {
+	return upscalableWork(record) && int64(record.Width)*int64(record.Height) < generation.AutoUpscaleBelowPixels
 }
 func (b *Backend) ListHistory(q domain.HistoryQuery) (domain.HistoryPage, error) {
 	return b.Store.List(q)

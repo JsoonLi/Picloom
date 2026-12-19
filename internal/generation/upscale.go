@@ -22,6 +22,11 @@ const (
 // 3840x2160 budget of the built-in Real-ESRGAN model wrapper.
 const Upscale4KPixels = upscale.Budget4KPixels
 
+// AutoUpscaleBelowPixels is the largest generated image that auto-upscale
+// enlarges: results below the 2K pixel budget (2048x2048). Images already at
+// 2K or 4K are left alone.
+const AutoUpscaleBelowPixels = 2048 * 2048
+
 // EstimateUpscaleSeconds gives a rough duration for an upscale on this CPU,
 // used for the interface's estimated time.
 func EstimateUpscaleSeconds(width, height int, mode string) int {

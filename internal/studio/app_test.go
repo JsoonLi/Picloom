@@ -31,6 +31,8 @@ type testBackend struct {
 	generateRelease chan struct{}
 	deleteCalls     int
 	thumbReads      int
+	upscaleID       string
+	upscaleMode     string
 }
 
 func fixtureBackend() *testBackend {
@@ -80,6 +82,15 @@ func (b *testBackend) SaveProxy(p domain.ProxyConfig) (domain.Config, error) {
 	defer b.mu.Unlock()
 	b.config.Proxy = p
 	return b.config, nil
+}
+func (b *testBackend) UpscaleWork(_ context.Context, id, mode string) (domain.ImageRecord, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.upscaleID, b.upscaleMode = id, mode
+	if b.fail != nil {
+		return domain.ImageRecord{}, b.fail
+	}
+	return domain.ImageRecord{ID: "upscaled", Width: 96, Height: 64, MIMEType: "image/png", ProviderName: "本机模拟服务 ×2"}, nil
 }
 func (b *testBackend) SaveImageDirectory(dir string) (domain.Config, error) {
 	b.mu.Lock()

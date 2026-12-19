@@ -12,3 +12,6 @@ Picloom uses Go 1.27.3 and the modules pinned in go.mod/go.sum. Their original l
 - SVG text fallback: Go-fonts-LICENSE.txt
 - golang.org/x/sys v0.48.0: x-sys-LICENSE.txt
 - Go 1.27.3 runtime: Go-LICENSE.txt
+- ONNX Runtime v1.23.2 (embedded CPU runtime for built-in upscaling): onnxruntime-LICENSE.txt and onnxruntime-ThirdPartyNotices.txt
+- Real-ESRGAN general x4v3 model (embedded upscale model): realesr-general-x4v3-NOTICE.txt
+- Microsoft Visual C++ Runtime DLLs bundled with the Windows build (msvcp140, msvcp140_1, vcruntime140, vcruntime140_1): redistributed under the Microsoft Visual C++ Redistributable license

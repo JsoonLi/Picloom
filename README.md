@@ -39,6 +39,7 @@ You need to supply your own image service and API key. Your service provider han
 - **Output formats**: Choose PNG, JPEG, WebP, GIF, or SVG. GIF options include frame count, frame duration, and dimensions.
 - **Image library**: Search by prompt or model, filter favorites, inspect generation settings, switch between results and references in the preview, and reuse prompts and settings.
 - **Redo failed jobs**: Restore prompts, references, annotations, and generation settings to the creation area, edit them, and submit again.
+- **Built-in image upscaling**: Upscale PNG, JPEG, or WebP works by ×2 or to 4K from the work preview. A compact Real-ESRGAN model and ONNX Runtime are embedded in the app and run on the CPU with no GPU or separate service, on both Windows and macOS. The result is saved as a new work and the original stays untouched.
 - **Providers and networking**: Manage multiple image services, give a service several named API keys that are tried in order, fetch model lists, set default resolutions, and use the system proxy, a direct connection, or a manual proxy.
 - **Appearance and updates**: English and Simplified Chinese interfaces, light, dark, and system themes with selectable color schemes, plus in-app updates.
 
@@ -57,6 +58,15 @@ Picloom uses OpenAI-compatible image APIs with these defaults:
 An example Base URL is `https://api.example.com/v1`; use the address supplied by your provider. Generation and editing endpoint paths are configurable. GIF requests use `output_format`, `frame_count`, and `frame_duration_ms`. Annotation requests include an additional transparent PNG layer in the `markup` field. Check that your service supports these parameters.
 
 Each provider can hold several named API keys. Requests try them in the order listed and move on to the next key when one is rejected, unpaid, or rate-limited; the key that works is kept for the following requests.
+
+### Built-in image upscaling
+
+The app embeds Real-ESRGAN general ×4 v3 (`realesr-general-x4v3`, a compact model of about 4.9 MB) and the ONNX Runtime 1.23.2 CPU runtime. No GPU, Python installation, or separate service is needed; it works on Windows x64 and on macOS for both Intel and Apple silicon.
+
+- On first use the app unpacks the embedded runtime and model into the user cache folder (`%LOCALAPPDATA%/Picloom/Upscale` on Windows, `~/Library/Caches/Picloom/Upscale` on macOS) and reuses them afterwards.
+- Two modes are offered: `×2` (doubles both edges) and `4K` (fits the image into the pixel budget of 3840×2160 while keeping its aspect ratio). Images already at the 4K pixel budget do not offer 4K upscaling.
+- PNG, JPEG, and WebP sources up to 6 million pixels are supported; transparency is preserved and results are saved as new PNG works.
+- CPU speed depends on the processor: a 1024×1024 source enlarged to 2048×2048 takes roughly 10–30 seconds.
 
 ## Local data
 

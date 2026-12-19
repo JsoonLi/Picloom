@@ -39,6 +39,43 @@ func (b *Backend) SaveProxy(proxy domain.ProxyConfig) (domain.Config, error) {
 	}
 	return b.Store.UpdateConfig(func(c *domain.Config) error { c.Proxy = proxy; return nil })
 }
+
+// UpscaleWork returns a new work upscaled from id by mode ("2x" or "4k").
+func (b *Backend) UpscaleWork(ctx context.Context, id, mode string) (domain.ImageRecord, error) {
+	config, err := b.Store.ReadConfig()
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	page, err := b.Store.List(domain.HistoryQuery{All: true})
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	var source domain.ImageRecord
+	found := false
+	for _, item := range page.Items {
+		if item.ID == id {
+			source, found = item, true
+			break
+		}
+	}
+	if !found {
+		return domain.ImageRecord{}, errors.New(locale.T("历史记录不存在。"))
+	}
+	switch source.MIMEType {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		return domain.ImageRecord{}, errors.New(locale.T("仅支持 PNG、JPEG 或 WebP 图片超分。"))
+	}
+	data, err := b.Store.ReadImage(id)
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	upscaled, err := b.Generator.Upscale(ctx, data, mode)
+	if err != nil {
+		return domain.ImageRecord{}, err
+	}
+	return b.Generator.SaveUpscaled(config, source, upscaled, generation.UpscaleTag(mode))
+}
 func (b *Backend) SaveTheme(theme string) (domain.Config, error) {
 	if theme != "system" && theme != "light" && theme != "dark" {
 		return domain.Config{}, errors.New(locale.T("外观设置无效。"))

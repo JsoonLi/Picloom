@@ -569,10 +569,50 @@ func (a *App) previewActions(c *ui.Context, record domain.ImageRecord) {
 			favoriteButton := ui.Button(c.Key("preview-favorite"), "").Label(favorite).Tooltip(favorite).Height(40).FillWidth().Padding(0)
 			favoriteButton.Children(func() { buttonContent(star, favorite) })
 			favoriteButton.OnClick(func() { a.toggleFavorite(record) })
+			if upscalableRecord(record) {
+				busy := a.upscaleBusy || a.updateRestarting()
+				upscale2x := ui.Button(c.Key("upscale-2x"), "").Label(locale.T("超分 ×2")).Tooltip(locale.T("超分 ×2")).Height(40).FillWidth().Padding(0).Disabled(busy)
+				upscale2x.Children(func() { buttonContent("expand", locale.T("超分 ×2")) })
+				upscale2x.OnClick(func() { a.upscaleWork(record, generation.UpscaleMode2x) })
+				upscale4k := ui.Button(c.Key("upscale-4k"), "").Label(locale.T("超分 4K")).Tooltip(locale.T("超分 4K")).Height(40).FillWidth().Padding(0).Disabled(busy || int64(record.Width)*int64(record.Height) >= generation.Upscale4KPixels)
+				upscale4k.Children(func() { buttonContent("expand", locale.T("超分 4K")) })
+				upscale4k.OnClick(func() { a.upscaleWork(record, generation.UpscaleMode4K) })
+			}
 			reuseButton := ui.PrimaryButton(c.Key("reuse-preview"), "").Label(locale.T("复用参数")).Tooltip(locale.T("做同款")).Height(40).FillWidth().Padding(0)
 			reuseButton.Children(func() { buttonContent("images", locale.T("做同款")) })
 			reuseButton.OnClick(func() { a.reuse(record); a.previewOpen = false })
 		})
+		if a.upscaleBusy {
+			settingsNote(c, locale.T("正在超分…"))
+		}
+	})
+}
+
+func upscalableRecord(record domain.ImageRecord) bool {
+	switch record.MIMEType {
+	case "image/png", "image/jpeg", "image/webp":
+		return true
+	}
+	return false
+}
+
+func (a *App) upscaleWork(record domain.ImageRecord, mode string) {
+	if a.upscaleBusy || a.updateRestarting() {
+		return
+	}
+	a.upscaleBusy = true
+	a.problem, a.notice = "", ""
+	a.run(func() func() {
+		result, err := a.backend.UpscaleWork(a.ctx, record.ID, mode)
+		return func() {
+			a.upscaleBusy = false
+			if err != nil {
+				a.problem = err.Error()
+				return
+			}
+			a.showNotice(fmt.Sprintf(locale.T("超分完成：%d×%d。"), result.Width, result.Height))
+			a.refreshHistory()
+		}
 	})
 }
 

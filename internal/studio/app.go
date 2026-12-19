@@ -107,6 +107,7 @@ type App struct {
 	draftTheme                                   string
 	draftColorTheme                              string
 	draftLanguage                                string
+	upscaleBusy                                  bool
 	saving                                       bool
 	discoverBusy                                 bool
 	modelRequest                                 uint64

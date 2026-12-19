@@ -48,6 +48,7 @@ type ProxyConfig struct {
 	URL    string `json:"url"`
 	Bypass string `json:"bypass"`
 }
+
 type GenerationPreferences struct {
 	GIFFrameCount      int    `json:"gifFrameCount,omitempty"`
 	GIFFrameDurationMS int    `json:"gifFrameDurationMs,omitempty"`
@@ -242,6 +243,8 @@ type Backend interface {
 	DiscoverModels(context.Context, Provider) ([]string, error)
 	DiscoverPricing(context.Context, string) ([]ModelPricing, error)
 	Generate(context.Context, GenerateArgs, func(Progress)) (ImageRecord, error)
+	// UpscaleWork returns a new work upscaled from id by mode ("2x" or "4k").
+	UpscaleWork(context.Context, string, string) (ImageRecord, error)
 	ListHistory(HistoryQuery) (HistoryPage, error)
 	Favorite(string, bool) (ImageRecord, error)
 	Delete(string) error

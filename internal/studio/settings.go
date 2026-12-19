@@ -17,6 +17,7 @@ func cloneProviders(source []domain.Provider) []domain.Provider {
 	for i := range target {
 		target[i].Models = append([]string(nil), source[i].Models...)
 		target[i].Resolutions = append([]string(nil), source[i].Resolutions...)
+		target[i].Keys = append([]domain.ProviderKey(nil), source[i].Keys...)
 	}
 	return target
 }
@@ -28,6 +29,13 @@ func (a *App) openSettings() {
 	a.invalidateModelDiscovery()
 	if !a.saving && !a.settingsPending() {
 		a.draftProviders = cloneProviders(a.config.Providers)
+		for i := range a.draftProviders {
+			if len(a.draftProviders[i].Keys) == 0 {
+				// A provider saved before named keys existed keeps its
+				// single key in the same editable row.
+				a.draftProviders[i].Keys = []domain.ProviderKey{{Key: a.draftProviders[i].APIKey}}
+			}
+		}
 		a.draftProviderID = a.providerID
 		a.draftModels = make(map[string]string)
 		a.draftModelOptions = make(map[string][]string)
@@ -235,7 +243,7 @@ func (a *App) draftProvider() *domain.Provider {
 }
 
 func (a *App) addDraftProvider() {
-	p := domain.Provider{ID: newID(), Name: locale.T("新提供商"), BaseURL: "https://api.example.com/v1", Models: []string{"gpt-image-1"}, Resolutions: []string{"2k", "4k"}, GenerationsPath: "/images/generations", EditsPath: "/images/edits"}
+	p := domain.Provider{ID: newID(), Name: locale.T("新提供商"), BaseURL: "https://api.example.com/v1", Keys: []domain.ProviderKey{{}}, Models: []string{"gpt-image-1"}, Resolutions: []string{"2k", "4k"}, GenerationsPath: "/images/generations", EditsPath: "/images/edits"}
 	a.draftProviders = append(a.draftProviders, p)
 	a.draftProviderID = p.ID
 	a.draftModels[p.ID] = "gpt-image-1"
@@ -294,7 +302,7 @@ func (a *App) addProviderButton(c *ui.Context) {
 }
 
 func providerReady(p domain.Provider) bool {
-	return strings.TrimSpace(p.APIKey) != "" && len(p.Models) > 0 && len(p.Resolutions) > 0
+	return len(p.APIKeys()) > 0 && len(p.Models) > 0 && len(p.Resolutions) > 0
 }
 
 func providerInitial(name string) string {
@@ -452,6 +460,91 @@ func (a *App) providerSwitch(c *ui.Context, p *domain.Provider) {
 	})
 }
 
+// providerKeyToken identifies the usable keys of a provider so a completed
+// discovery can tell the draft has changed since it started.
+func providerKeyToken(p domain.Provider) string {
+	var token strings.Builder
+	for _, key := range p.APIKeys() {
+		token.WriteString(key.Key)
+		token.WriteByte('\n')
+	}
+	return token.String()
+}
+
+// providerKeyEditor lists a provider's API keys in the order they are tried:
+// each key has a name and a secret, and the first key is used first.
+func (a *App) providerKeyEditor(c *ui.Context, p *domain.Provider) {
+	if len(p.Keys) == 0 {
+		p.Keys = []domain.ProviderKey{{Key: p.APIKey}}
+	}
+	ui.Column(c.Key("provider-keys-" + p.ID)).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, locale.T("API Keys")).FontSize(textSize(c, 14)).FontWeight(500).Grow(1).MinWidth(0)
+			label, icon := locale.T("显示 API Key"), "eye"
+			if a.showAPIKey {
+				label, icon = locale.T("隐藏 API Key"), "eye-off"
+			}
+			if iconButton(c, "toggle-api-key", label, icon).Size(32, 32).Border(1, c.Theme().Border).TextColor(c.Theme().TextMuted).Clicked() {
+				a.showAPIKey = !a.showAPIKey
+			}
+			add := quietButton(c, "add-provider-key", locale.T("添加 Key")).Height(28).Padding(2, 8).Radius(6).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted).Disabled(len(p.Keys) >= domain.MaxProviderKeys)
+			if add.Clicked() {
+				p.Keys = append(p.Keys, domain.ProviderKey{})
+				a.invalidateModelDiscovery()
+				a.queueProviderSave(c, settingsSaveNow)
+			}
+		})
+		removeAt, upAt, downAt := -1, -1, -1
+		for i := range p.Keys {
+			i := i
+			entry := &p.Keys[i]
+			ui.Row(c.Key(fmt.Sprintf("provider-key-%s-%d", p.ID, i))).FillWidth().Wrap().GapX(8).GapY(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprint(i+1)).Width(14).Shrink(0).FontSize(textSize(c, 12)).TextColor(c.Theme().TextMuted).TextAlign(ui.End)
+				name := ui.TextInput(c.Key(fmt.Sprintf("provider-key-name-%s-%d", p.ID, i)), &entry.Name).Height(34).Basis(126).Shrink(1).MinWidth(72).Label(locale.T("Key 名称")).Placeholder(locale.T("名称（可选）"))
+				if name.Changed() {
+					a.queueProviderSave(c, settingsSaveTyped)
+				}
+				secret := ui.TextInput(c.Key(fmt.Sprintf("provider-key-secret-%s-%d", p.ID, i)), &entry.Key).Height(34).Grow(1).Basis(190).MinWidth(0).Label(locale.T("API Key")).Placeholder("sk-…")
+				if !a.showAPIKey {
+					secret.Password()
+				}
+				if secret.Changed() {
+					a.invalidateModelDiscovery()
+					a.queueProviderSave(c, settingsSaveTyped)
+				}
+				if iconButton(c, fmt.Sprintf("provider-key-up-%s-%d", p.ID, i), locale.T("上移"), "up").Size(28, 28).TextColor(c.Theme().TextMuted).Disabled(i == 0).Clicked() {
+					upAt = i
+				}
+				if iconButton(c, fmt.Sprintf("provider-key-down-%s-%d", p.ID, i), locale.T("下移"), "down").Size(28, 28).TextColor(c.Theme().TextMuted).Disabled(i == len(p.Keys)-1).Clicked() {
+					downAt = i
+				}
+				if iconButton(c, fmt.Sprintf("provider-key-remove-%s-%d", p.ID, i), locale.T("移除 Key"), "close").Size(28, 28).TextColor(c.Theme().TextMuted).Clicked() {
+					removeAt = i
+				}
+			})
+		}
+		switch {
+		case removeAt >= 0:
+			p.Keys = append(p.Keys[:removeAt], p.Keys[removeAt+1:]...)
+			if len(p.Keys) == 0 {
+				p.Keys = []domain.ProviderKey{{}}
+			}
+			a.invalidateModelDiscovery()
+			a.queueProviderSave(c, settingsSaveNow)
+		case upAt > 0:
+			p.Keys[upAt-1], p.Keys[upAt] = p.Keys[upAt], p.Keys[upAt-1]
+			a.invalidateModelDiscovery()
+			a.queueProviderSave(c, settingsSaveNow)
+		case downAt >= 0 && downAt < len(p.Keys)-1:
+			p.Keys[downAt+1], p.Keys[downAt] = p.Keys[downAt], p.Keys[downAt+1]
+			a.invalidateModelDiscovery()
+			a.queueProviderSave(c, settingsSaveNow)
+		}
+		settingsNote(c, locale.T("请求按从上到下的顺序使用 Key；某个 Key 失效或额度用完时自动尝试下一个。"))
+		settingsNote(c, locale.T("仅保存在本机，不写入日志"))
+	})
+}
+
 func (a *App) providerSections(c *ui.Context, p *domain.Provider, narrow bool) {
 	columns := 2
 	if narrow {
@@ -472,25 +565,7 @@ func (a *App) providerSections(c *ui.Context, p *domain.Provider, narrow bool) {
 					}
 				})
 			})
-			ui.Field(c, "API Key", func() {
-				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-					key := ui.TextInput(c.Key("provider-api-key"), &p.APIKey).Height(36).Grow(1).MinWidth(0).Label("API Key")
-					if !a.showAPIKey {
-						key.Password()
-					}
-					if key.Changed() {
-						a.invalidateModelDiscovery()
-						a.queueProviderSave(c, settingsSaveTyped)
-					}
-					label, icon := locale.T("显示 API Key"), "eye"
-					if a.showAPIKey {
-						label, icon = locale.T("隐藏 API Key"), "eye-off"
-					}
-					if iconButton(c, "toggle-api-key", label, icon).Size(36, 36).Border(1, c.Theme().Border).TextColor(c.Theme().TextMuted).Clicked() {
-						a.showAPIKey = !a.showAPIKey
-					}
-				})
-			}).Description(locale.T("仅保存在本机，不写入日志"))
+			a.providerKeyEditor(c, p)
 		})
 	})
 	a.modelSettings(c, p)
@@ -650,7 +725,7 @@ func (a *App) discoverModels(provider domain.Provider) {
 				return
 			}
 			p := a.draftProvider()
-			if p == nil || p.ID != provider.ID || p.BaseURL != provider.BaseURL || p.APIKey != provider.APIKey {
+			if p == nil || p.ID != provider.ID || p.BaseURL != provider.BaseURL || providerKeyToken(*p) != providerKeyToken(provider) {
 				return
 			}
 			if err != nil {

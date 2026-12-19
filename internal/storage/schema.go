@@ -184,6 +184,26 @@ func validateConfig(raw []byte) error {
 					return err
 				}
 			}
+			if raw, ok := provider["keys"]; ok {
+				var entries []json.RawMessage
+				if json.Unmarshal(raw, &entries) != nil || entries == nil || len(entries) > domain.MaxProviderKeys {
+					return errors.New(locale.T("API Key 列表无效"))
+				}
+				for _, entryRaw := range entries {
+					entry, err := object(entryRaw)
+					if err != nil {
+						return errors.New(locale.T("API Key 列表无效"))
+					}
+					if _, err := stringField(entry, "key"); err != nil {
+						return errors.New(locale.T("API Key 列表无效"))
+					}
+					if _, ok := entry["name"]; ok {
+						if _, err := stringField(entry, "name"); err != nil {
+							return errors.New(locale.T("API Key 列表无效"))
+						}
+					}
+				}
+			}
 			if raw, ok := provider["disabled"]; ok {
 				var disabled bool
 				if string(raw) == "null" || json.Unmarshal(raw, &disabled) != nil {

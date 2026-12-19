@@ -16,40 +16,54 @@ import (
 	"unicode/utf16"
 )
 
-func (s *Service) getDiscovery(ctx context.Context, provider domain.Provider, path string, auth bool) ([]byte, error) {
+func (s *Service) getDiscovery(ctx context.Context, provider domain.Provider, path, key string) ([]byte, int, error) {
 	base := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	if _, err := validHTTP(base); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	config, err := s.store.ReadConfig()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	client, err := network.NewClient(config.Proxy, 15*time.Second)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 	if err != nil {
-		return nil, errors.New(locale.T("模型服务地址无效。"))
+		return nil, 0, errors.New(locale.T("模型服务地址无效。"))
 	}
-	if key := strings.TrimSpace(provider.APIKey); auth && key != "" {
+	if key != "" {
 		request.Header.Set("Authorization", "Bearer "+key)
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, errors.New(locale.T("获取模型或价格失败，请检查服务和网络。"))
+		return nil, 0, errors.New(locale.T("获取模型或价格失败，请检查服务和网络。"))
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		response.Body.Close()
-		return nil, fmt.Errorf(locale.T("获取模型或价格失败（HTTP %d）。"), response.StatusCode)
+		return nil, response.StatusCode, fmt.Errorf(locale.T("获取模型或价格失败（HTTP %d）。"), response.StatusCode)
 	}
-	return readLimited(response, 2*1024*1024)
+	raw, err := readLimited(response, 2*1024*1024)
+	return raw, response.StatusCode, err
 }
 func (s *Service) DiscoverModels(ctx context.Context, provider domain.Provider) ([]string, error) {
-	raw, err := s.getDiscovery(ctx, provider, "/models", true)
+	keys := provider.APIKeys()
+	attempts := keys
+	if len(attempts) == 0 {
+		attempts = []domain.ProviderKey{{}}
+	}
+	var raw []byte
+	var err error
+	for _, key := range attempts {
+		var status int
+		raw, status, err = s.getDiscovery(ctx, provider, "/models", key.Key)
+		if err == nil || len(keys) <= 1 || !keyFailureStatus(status) {
+			break
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -62,8 +76,10 @@ func (s *Service) DiscoverModels(ctx context.Context, provider domain.Provider) 
 	var entries []struct {
 		ID           string   `json:"id"`
 		Output       []string `json:"output_modalities"`
+		OutputCamel  []string `json:"outputModalities"`
 		Architecture struct {
-			Output []string `json:"output_modalities"`
+			Output      []string `json:"output_modalities"`
+			OutputCamel []string `json:"outputModalities"`
 		} `json:"architecture"`
 	}
 	if json.Unmarshal(payload.Data, &entries) != nil {
@@ -74,7 +90,9 @@ func (s *Service) DiscoverModels(ctx context.Context, provider domain.Provider) 
 		if entry.ID == "" || len(utf16.Encode([]rune(entry.ID))) > 200 {
 			continue
 		}
-		if slices.Contains(entry.Output, "image") || slices.Contains(entry.Architecture.Output, "image") || imageModelPattern.MatchString(entry.ID) {
+		if slices.Contains(entry.Output, "image") || slices.Contains(entry.OutputCamel, "image") ||
+			slices.Contains(entry.Architecture.Output, "image") || slices.Contains(entry.Architecture.OutputCamel, "image") ||
+			imageModelPattern.MatchString(entry.ID) {
 			if !slices.Contains(models, entry.ID) {
 				models = append(models, entry.ID)
 			}
@@ -101,7 +119,7 @@ func (s *Service) DiscoverPricing(ctx context.Context, providerID string) ([]dom
 	if provider.ID == "" {
 		return nil, errors.New(locale.T("提供商不存在。"))
 	}
-	raw, err := s.getDiscovery(ctx, provider, "/models/pricing", false)
+	raw, _, err := s.getDiscovery(ctx, provider, "/models/pricing", "")
 	if err != nil {
 		return nil, err
 	}

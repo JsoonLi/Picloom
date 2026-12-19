@@ -386,6 +386,9 @@ func (a *App) batchPlanDetail(c *ui.Context, item *batchItem) {
 		auth := locale.T("无")
 		if plan.APIKey != "" {
 			auth = "Bearer " + plan.APIKey
+			if plan.APIKeyName != "" {
+				auth += " (" + plan.APIKeyName + ")"
+			}
 		}
 		ui.Text(c, "Content-Type: "+plan.ContentType+" · Authorization: "+auth).FontSize(small).TextColor(muted)
 		for _, field := range plan.Fields {

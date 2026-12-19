@@ -9,18 +9,31 @@ import (
 type Provider struct {
 	// Disabled keeps a provider's settings while hiding its models from the
 	// studio; providers saved before this field existed stay enabled.
-	Disabled          bool     `json:"disabled,omitempty"`
-	DefaultResolution string   `json:"defaultResolution,omitempty"`
-	Quality           string   `json:"quality,omitempty"`
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	BaseURL           string   `json:"baseUrl"`
-	APIKey            string   `json:"apiKey"`
-	Models            []string `json:"models"`
-	Resolutions       []string `json:"resolutions"`
-	GenerationsPath   string   `json:"generationsPath"`
-	EditsPath         string   `json:"editsPath"`
+	Disabled          bool   `json:"disabled,omitempty"`
+	DefaultResolution string `json:"defaultResolution,omitempty"`
+	Quality           string `json:"quality,omitempty"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	BaseURL           string `json:"baseUrl"`
+	// APIKey is the first usable key of Keys, kept for older versions that
+	// only know this field. New code reads the ordered Keys list.
+	APIKey          string        `json:"apiKey"`
+	Keys            []ProviderKey `json:"keys,omitempty"`
+	Models          []string      `json:"models"`
+	Resolutions     []string      `json:"resolutions"`
+	GenerationsPath string        `json:"generationsPath"`
+	EditsPath       string        `json:"editsPath"`
 }
+
+// ProviderKey is one API key of a provider. Keys are tried in list order and
+// the name only tells them apart in the interface.
+type ProviderKey struct {
+	Name string `json:"name,omitempty"`
+	Key  string `json:"key"`
+}
+
+// MaxProviderKeys caps how many keys one provider can hold.
+const MaxProviderKeys = 20
 
 // ColorThemes lists the selectable interface palettes in picker order;
 // the neutral scheme doubles as the default for an unset or unknown value.
@@ -320,6 +333,7 @@ type RequestPlan struct {
 	URL         string         `json:"url"`
 	ContentType string         `json:"contentType"`
 	APIKey      string         `json:"apiKey"`
+	APIKeyName  string         `json:"apiKeyName,omitempty"`
 	Fields      []RequestField `json:"fields"`
 	Images      []RequestImage `json:"images"`
 }

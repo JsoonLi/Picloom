@@ -96,6 +96,9 @@ func TestCorruptionNeverOverwritten(t *testing.T) {
 		{"config null field", "config.json", `{"theme":null}`},
 		{"unsupported provider default", "config.json", `{"providers":[{"id":"local","name":"本地","baseUrl":"http://127.0.0.1","apiKey":"","models":["fixture-image"],"resolutions":["2k"],"defaultResolution":"4k","generationsPath":"/images/generations","editsPath":"/images/edits"}]}`},
 		{"invalid provider default type", "config.json", `{"providers":[{"id":"local","name":"本地","baseUrl":"http://127.0.0.1","apiKey":"","models":["fixture-image"],"defaultResolution":null,"generationsPath":"/images/generations","editsPath":"/images/edits"}]}`},
+		{"provider keys null", "config.json", `{"providers":[{"id":"local","name":"本地","baseUrl":"http://127.0.0.1","apiKey":"","keys":null,"models":["fixture-image"],"generationsPath":"/images/generations","editsPath":"/images/edits"}]}`},
+		{"provider key without secret", "config.json", `{"providers":[{"id":"local","name":"本地","baseUrl":"http://127.0.0.1","apiKey":"","keys":[{"name":"主号"}],"models":["fixture-image"],"generationsPath":"/images/generations","editsPath":"/images/edits"}]}`},
+		{"provider key null secret", "config.json", `{"providers":[{"id":"local","name":"本地","baseUrl":"http://127.0.0.1","apiKey":"","keys":[{"key":null}],"models":["fixture-image"],"generationsPath":"/images/generations","editsPath":"/images/edits"}]}`},
 		{"history missing fields", "image-gen/history.json", `[{"id":"bad"}]`},
 		{"history null", "image-gen/history.json", `null`},
 	}
@@ -358,5 +361,24 @@ func TestHistoryCacheFollowsWritesAndExternalChanges(t *testing.T) {
 	page, err := s.List(domain.HistoryQuery{All: true})
 	if err != nil || len(page.Items) != 2 || page.TotalPages != 1 {
 		t.Fatalf("All must return every record in one page: %+v %v", page, err)
+	}
+}
+
+func TestProviderKeysRoundTrip(t *testing.T) {
+	s := openTest(t)
+	if _, err := s.UpdateConfig(func(c *domain.Config) error {
+		c.Providers[0].APIKey = "k1"
+		c.Providers[0].Keys = []domain.ProviderKey{{Name: "主号", Key: "k1"}, {Name: "备用", Key: "k2"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	config, err := s.ReadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := config.Providers[0].Keys
+	if len(keys) != 2 || keys[0].Name != "主号" || keys[1].Key != "k2" || config.Providers[0].APIKey != "k1" {
+		t.Fatalf("keys must survive a round trip: %+v", config.Providers[0])
 	}
 }

@@ -361,6 +361,57 @@ func TestProviderSwitchHidesModelsAndKeepsOneEnabled(t *testing.T) {
 	}
 }
 
+func TestProviderKeysAddReorderAndRemove(t *testing.T) {
+	a, tt, b, _ := fixture(t, 1280, 900)
+	a.config.Providers[0].APIKey = "first-key"
+	a.openSettings()
+	tt.Frame()
+	if keys := a.draftProvider().Keys; len(keys) != 1 || keys[0].Key != "first-key" {
+		t.Fatalf("a legacy single key must appear as one key row: %+v", keys)
+	}
+	click(t, tt, "添加 Key")
+	settle(a, tt)
+	if keys := b.config.Providers[0].Keys; len(keys) != 2 {
+		t.Fatalf("adding a key must save a second row: %+v", keys)
+	}
+	a.draftProvider().Keys[0].Name = "主号"
+	a.draftProvider().Keys[1] = domain.ProviderKey{Name: "备用", Key: "second-key"}
+	a.saveProviders()
+	settle(a, tt)
+	if keys := b.config.Providers[0].Keys; keys[0].Name != "主号" || keys[1].Name != "备用" || keys[1].Key != "second-key" {
+		t.Fatalf("key names and secrets must save: %+v", keys)
+	}
+	tt.Frame()
+	click(t, tt, "下移")
+	settle(a, tt)
+	if keys := b.config.Providers[0].Keys; keys[0].Name != "备用" || keys[1].Name != "主号" {
+		t.Fatalf("moving a key down must reorder the saved list: %+v", keys)
+	}
+	tt.Frame()
+	click(t, tt, "移除 Key")
+	settle(a, tt)
+	if keys := b.config.Providers[0].Keys; len(keys) != 1 || keys[0].Name != "主号" || keys[0].Key != "first-key" {
+		t.Fatalf("removing a key must keep the remaining row: %+v", keys)
+	}
+}
+
+func TestProviderKeysLayoutFitsNarrowWindow(t *testing.T) {
+	a, tt, _, _ := fixture(t, 375, 812)
+	a.config.Providers[0].APIKey = "first-key"
+	a.openSettings()
+	a.draftProvider().Keys = append(a.draftProvider().Keys, domain.ProviderKey{Name: "备用", Key: "second-key"})
+	tt.Frame()
+	for _, label := range []string{"添加 Key", "Key 名称", "移除 Key", "上移", "下移"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %s", label)
+		}
+		if r.X < -1 || r.X+r.W > 376 || r.Y < -1 || r.Y+r.H > 813 {
+			t.Fatalf("%s is clipped at 375x812: %+v", label, r)
+		}
+	}
+}
+
 func TestLanguageSwitchTranslatesAtOnceAndSaves(t *testing.T) {
 	a, tt, b, d := fixture(t, 1280, 900)
 	t.Cleanup(func() { locale.Set(locale.Chinese) })

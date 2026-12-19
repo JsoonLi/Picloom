@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -27,6 +28,11 @@ import (
 type Service struct {
 	store   domain.Store
 	Timeout time.Duration
+
+	// keyMu guards keyAt, which remembers the key each provider should try
+	// first after one failed; it lives in memory so a restart starts over.
+	keyMu sync.Mutex
+	keyAt map[string]int
 }
 
 // DefaultTimeout leaves room for image providers that queue or render slowly;
@@ -88,6 +94,43 @@ func NormalizeProviders(input []domain.Provider) ([]domain.Provider, error) {
 		if p.Name == "" {
 			p.Name = locale.T("未命名提供商")
 		}
+		if len(p.Keys) > domain.MaxProviderKeys {
+			return nil, fmt.Errorf(locale.T("每个提供商最多 %d 个 API Key。"), domain.MaxProviderKeys)
+		}
+		keys := make([]domain.ProviderKey, 0, len(p.Keys))
+		seenKeys := map[string]bool{}
+		for _, entry := range p.Keys {
+			name, key := strings.TrimSpace(entry.Name), strings.TrimSpace(entry.Key)
+			if name == "" && key == "" {
+				continue
+			}
+			if len(utf16.Encode([]rune(name))) > 80 {
+				return nil, errors.New(locale.T("API Key 名称过长。"))
+			}
+			if len(utf16.Encode([]rune(key))) > 4096 {
+				return nil, errors.New(locale.T("API Key 过长。"))
+			}
+			if key != "" {
+				if seenKeys[key] {
+					continue
+				}
+				seenKeys[key] = true
+			}
+			keys = append(keys, domain.ProviderKey{Name: name, Key: key})
+		}
+		if len(keys) > 0 {
+			p.Keys = keys
+			p.APIKey = ""
+			for _, entry := range keys {
+				if entry.Key != "" {
+					p.APIKey = entry.Key
+					break
+				}
+			}
+		} else {
+			p.Keys = nil
+			p.APIKey = strings.TrimSpace(p.APIKey)
+		}
 		models := make([]string, 0, len(p.Models))
 		for _, m := range p.Models {
 			m = strings.TrimSpace(m)
@@ -147,6 +190,44 @@ func NormalizeProviders(input []domain.Provider) ([]domain.Provider, error) {
 	return result, nil
 }
 
+// keyOrder returns the provider's keys starting at the one that last worked
+// (or would have been next after a failure); start is the first key's index
+// in keys.
+func (s *Service) keyOrder(providerID string, keys []domain.ProviderKey) ([]domain.ProviderKey, int) {
+	if len(keys) <= 1 {
+		return keys, 0
+	}
+	s.keyMu.Lock()
+	at := s.keyAt[providerID] % len(keys)
+	s.keyMu.Unlock()
+	if at == 0 {
+		return keys, 0
+	}
+	ordered := make([]domain.ProviderKey, 0, len(keys))
+	ordered = append(ordered, keys[at:]...)
+	ordered = append(ordered, keys[:at]...)
+	return ordered, at
+}
+
+func (s *Service) rememberKey(providerID string, index int) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	if s.keyAt == nil {
+		s.keyAt = make(map[string]int)
+	}
+	s.keyAt[providerID] = index
+}
+
+// keyFailureStatus reports a response that blames the key itself, so trying
+// the next key in order can succeed.
+func keyFailureStatus(status int) bool {
+	switch status {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	}
+	return false
+}
+
 func (s *Service) Generate(parent context.Context, args domain.GenerateArgs, onProgress func(domain.Progress)) (record domain.ImageRecord, resultErr error) {
 	jobID := args.JobID
 	if jobID == "" {
@@ -191,33 +272,59 @@ func (s *Service) Generate(parent context.Context, args domain.GenerateArgs, onP
 	defer client.CloseIdleConnections()
 	requestClient := *client
 	requestClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.BaseURL+p.endpoint, bytes.NewReader(p.body))
-	if err != nil {
-		return record, errors.New(locale.T("生图接口地址无效。"))
+	keys := provider.APIKeys()
+	ordered, start := s.keyOrder(provider.ID, keys)
+	attempts := ordered
+	if len(attempts) == 0 {
+		attempts = []domain.ProviderKey{{}}
 	}
-	request.Header.Set("Content-Type", p.contentType)
-	if key := strings.TrimSpace(provider.APIKey); key != "" {
-		request.Header.Set("Authorization", "Bearer "+key)
-	}
-	progress(24, locale.T("已提交请求"), "generating", "")
-	response, err := requestClient.Do(request)
-	if err != nil {
-		// The transport/header timeout can fire before ctx's timer is observed.
-		if errors.Is(err, context.DeadlineExceeded) {
-			return record, context.DeadlineExceeded
+	var response *http.Response
+	usedKey := -1
+	for offset, key := range attempts {
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.BaseURL+p.endpoint, bytes.NewReader(p.body))
+		if err != nil {
+			return record, errors.New(locale.T("生图接口地址无效。"))
 		}
-		if ctx.Err() != nil {
-			return record, ctx.Err()
+		request.Header.Set("Content-Type", p.contentType)
+		if key.Key != "" {
+			request.Header.Set("Authorization", "Bearer "+key.Key)
 		}
-		return record, errors.New(locale.T("生图网络请求失败，请检查服务与代理设置。"))
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		sensitive := append([]string{provider.APIKey, args.Prompt, args.Markup}, args.ReferenceImages...)
-		providerErr := providerResponseError(response, sensitive)
+		if offset == 0 {
+			progress(24, locale.T("已提交请求"), "generating", "")
+		}
+		attempt, err := requestClient.Do(request)
+		if err != nil {
+			// The transport/header timeout can fire before ctx's timer is observed.
+			if errors.Is(err, context.DeadlineExceeded) {
+				return record, context.DeadlineExceeded
+			}
+			if ctx.Err() != nil {
+				return record, ctx.Err()
+			}
+			return record, errors.New(locale.T("生图网络请求失败，请检查服务与代理设置。"))
+		}
+		if attempt.StatusCode >= 200 && attempt.StatusCode < 300 {
+			response, usedKey = attempt, offset
+			break
+		}
+		// A rejected, unpaid or rate-limited key is skipped while another
+		// key is left; any other failure would fail for every key.
+		if len(keys) > 1 && offset < len(attempts)-1 && keyFailureStatus(attempt.StatusCode) {
+			attempt.Body.Close()
+			continue
+		}
+		sensitive := append([]string{args.Prompt, args.Markup}, args.ReferenceImages...)
+		for _, entry := range keys {
+			sensitive = append(sensitive, entry.Key)
+		}
+		providerErr := providerResponseError(attempt, sensitive)
 		if ctx.Err() != nil {
 			return record, ctx.Err()
 		}
 		return record, providerErr
+	}
+	if len(keys) > 0 && usedKey >= 0 {
+		s.rememberKey(provider.ID, (start+usedKey)%len(keys))
 	}
 	progress(54, locale.T("正在生成"), "generating", "")
 	raw, err := readLimited(response, MaxImageBytes)
@@ -423,4 +530,4 @@ func DataURL(data []byte, mime string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-var imageModelPattern = regexp.MustCompile(`(?i)image|dall[-_]?e|flux|stable[-_]?diffusion|sdxl|sd3|imagen|ideogram|recraft|seedream|qwen[-_]?image|wan.*image`)
+var imageModelPattern = regexp.MustCompile(`(?i)image|banana|dall[-_]?e|flux|stable[-_]?diffusion|sdxl|sd3|imagen|imagine|ideogram|recraft|seedream|qwen[-_]?image|wan.*image`)

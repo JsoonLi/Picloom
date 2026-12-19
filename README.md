@@ -24,7 +24,7 @@ macOS 12.0 or later is required. The Updates tab in the app's settings lets you 
 
 ## Get started
 
-1. Open the app's settings and enter your service's Base URL and API Key in the Providers tab.
+1. Open the app's settings and enter your service's Base URL and one or more named API keys in the Providers tab.
 2. Fetch and enable image models, then select the resolutions your service supports. Settings save automatically.
 3. Enter a prompt in the creation area, choose a model, aspect ratio, and output format, then start generating.
 4. Add reference images for image-to-image generation. Results are saved in your local library, where you can preview, favorite, copy, or export them.
@@ -39,7 +39,7 @@ You need to supply your own image service and API key. Your service provider han
 - **Output formats**: Choose PNG, JPEG, WebP, GIF, or SVG. GIF options include frame count, frame duration, and dimensions.
 - **Image library**: Search by prompt or model, filter favorites, inspect generation settings, switch between results and references in the preview, and reuse prompts and settings.
 - **Redo failed jobs**: Restore prompts, references, annotations, and generation settings to the creation area, edit them, and submit again.
-- **Providers and networking**: Manage multiple image services, fetch model lists, set default resolutions, and use the system proxy, a direct connection, or a manual proxy.
+- **Providers and networking**: Manage multiple image services, give a service several named API keys that are tried in order, fetch model lists, set default resolutions, and use the system proxy, a direct connection, or a manual proxy.
 - **Appearance and updates**: English and Simplified Chinese interfaces, light, dark, and system themes with selectable color schemes, plus in-app updates.
 
 GIF, SVG, and annotation editing require support from your service. GIF supports both text prompts and reference images. Annotation editing supports the default format, PNG, JPEG, and WebP.
@@ -55,6 +55,8 @@ Picloom uses OpenAI-compatible image APIs with these defaults:
 | Reference images and annotation editing | `POST <Base URL>/images/edits` |
 
 An example Base URL is `https://api.example.com/v1`; use the address supplied by your provider. Generation and editing endpoint paths are configurable. GIF requests use `output_format`, `frame_count`, and `frame_duration_ms`. Annotation requests include an additional transparent PNG layer in the `markup` field. Check that your service supports these parameters.
+
+Each provider can hold several named API keys. Requests try them in the order listed and move on to the next key when one is rejected, unpaid, or rate-limited; the key that works is kept for the following requests.
 
 ## Local data
 

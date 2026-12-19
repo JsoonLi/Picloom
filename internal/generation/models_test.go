@@ -16,7 +16,7 @@ func TestModelDiscoveryFilteringAndPricing(t *testing.T) {
 			if r.Header.Get("Authorization") != "Bearer local-test-token" {
 				t.Error("model auth missing")
 			}
-			io.WriteString(w, `{"data":[{"id":"chat"},{"id":"fixture-image"},{"id":"fixture-image"},{"id":"multimodal","architecture":{"output_modalities":["image"]}}]}`)
+			io.WriteString(w, `{"data":[{"id":"chat"},{"id":"fixture-image"},{"id":"fixture-image"},{"id":"multimodal","architecture":{"output_modalities":["image"]}},{"id":"multimodal-camel","architecture":{"outputModalities":["image"]}},{"id":"gemini-nano-banana-2.1","outputModalities":["image","text"]},{"id":"mj_imagine"}]}`)
 		case "/models/pricing":
 			if r.Header.Get("Authorization") != "" {
 				t.Error("pricing must be public")
@@ -27,7 +27,7 @@ func TestModelDiscoveryFilteringAndPricing(t *testing.T) {
 		}
 	})
 	models, err := service.DiscoverModels(context.Background(), store.config.Providers[0])
-	if err != nil || !reflect.DeepEqual(models, []string{"fixture-image", "multimodal"}) {
+	if err != nil || !reflect.DeepEqual(models, []string{"fixture-image", "gemini-nano-banana-2.1", "mj_imagine", "multimodal", "multimodal-camel"}) {
 		t.Fatal(models, err)
 	}
 	prices, err := service.DiscoverPricing(context.Background(), "local")

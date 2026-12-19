@@ -149,7 +149,12 @@ func (s *Service) prepare(args domain.GenerateArgs) (*prepared, error) {
 		}
 	}
 	result := &prepared{args: args, config: config, provider: provider, inputs: inputs, mimes: mimes, contentType: "application/json", endpoint: provider.GenerationsPath}
-	plan := domain.RequestPlan{Method: "POST", APIKey: maskKey(provider.APIKey), Fields: []domain.RequestField{}, Images: []domain.RequestImage{}}
+	ordered, _ := s.keyOrder(provider.ID, provider.APIKeys())
+	key := domain.ProviderKey{}
+	if len(ordered) > 0 {
+		key = ordered[0]
+	}
+	plan := domain.RequestPlan{Method: "POST", APIKey: maskKey(key.Key), APIKeyName: key.Name, Fields: []domain.RequestField{}, Images: []domain.RequestImage{}}
 	if len(inputs) == 0 {
 		fields := map[string]any{"model": args.Model, "prompt": args.Prompt, "n": 1, "size": args.Size, "response_format": "b64_json"}
 		if quality := provider.GenerationQuality(); quality != "" {
